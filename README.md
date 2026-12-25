@@ -31,6 +31,7 @@ Find, install, update and manage apps from every source your computer can use.<b
 * **Update it all together:** apps, system packages, firmware and your Fluid apps.
 * **Manage what you have:** hold a version, change what a Flatpak may reach, remove one app or many.
 * **Opens your apps too,** including all the Fluid apps, and gets the ones you're missing from their signed releases.
+* **Web apps:** YouTube, Instagram, Gmail and 70 more, or any website, in a window of their own. Needs Chrome, Chromium, Edge, Brave or Vivaldi.
 * **Add your own:** follow a GitHub project, add a Flatpak remote, or make a catalog of apps to share.
 * **Fits any window,** from phone-sized to ultrawide, with light, dark and true black, large text and full keyboard use.
 
@@ -42,7 +43,7 @@ It works with 16 package tools today. [All sources and their status](docs/integr
 
 ## Coming later
 
-Android, servers, more sources (KDE Store, GNOME extensions, AUR, F-Droid, Microsoft Store and others), plugins, linking devices, and going back to an older version. macOS and iOS aren't planned for now.
+Android phones, Android apps on Linux through Waydroid, servers, more sources (KDE Store, GNOME extensions, AUR, F-Droid, Microsoft Store and others), plugins, linking devices, and going back to an older version. macOS and iOS aren't planned for now.
 
 ## Installation
 

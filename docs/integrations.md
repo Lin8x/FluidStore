@@ -103,7 +103,7 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
-| Web apps | Linux, Windows, Android | Turn any website into an app with its own window and icon. | Planned |
+| Web apps | Linux, Windows, Android | Turn any website into an app with its own window and icon. | Works on Linux and Windows with Chrome, Chromium, Edge, Brave or Vivaldi |
 
 ## Containers and servers
 
@@ -128,3 +128,5 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
   FluidStore shows and launches what you have.
 * **Android** asks you to confirm installs unless Shizuku is set up.
 * **macOS and iOS** aren't planned for now.
+* **Android apps on Linux** need Waydroid, which runs Android in a container and needs a Wayland session.
+  This is planned.

@@ -1,0 +1,513 @@
+[
+{
+"name": "YouTube",
+"url": "https://www.youtube.com/",
+"cat": "Video",
+"color": "ff0033",
+"summary": "Videos, shorts and live streams"
+},
+{
+"name": "YouTube Music",
+"url": "https://music.youtube.com/",
+"cat": "Music",
+"color": "ff0033",
+"summary": "Songs, albums and playlists"
+},
+{
+"name": "Netflix",
+"url": "https://www.netflix.com/",
+"cat": "Video",
+"color": "b20710",
+"summary": "Series and films"
+},
+{
+"name": "Twitch",
+"url": "https://www.twitch.tv/",
+"cat": "Video",
+"color": "9146ff",
+"summary": "Live streams and chat"
+},
+{
+"name": "Prime Video",
+"url": "https://www.primevideo.com/",
+"cat": "Video",
+"color": "1a98ff",
+"summary": "Amazon's series and films"
+},
+{
+"name": "Disney+",
+"url": "https://www.disneyplus.com/",
+"cat": "Video",
+"color": "113ccf",
+"summary": "Disney, Pixar, Marvel and more"
+},
+{
+"name": "Hulu",
+"url": "https://www.hulu.com/",
+"cat": "Video",
+"color": "1ce783",
+"summary": "Series, films and live TV"
+},
+{
+"name": "Vimeo",
+"url": "https://vimeo.com/",
+"cat": "Video",
+"color": "1ab7ea",
+"summary": "Videos without ads"
+},
+{
+"name": "Instagram",
+"url": "https://www.instagram.com/",
+"cat": "Social",
+"color": "d62976",
+"summary": "Photos, reels and messages"
+},
+{
+"name": "Facebook",
+"url": "https://www.facebook.com/",
+"cat": "Social",
+"color": "0866ff",
+"summary": "Friends, groups and pages"
+},
+{
+"name": "Messenger",
+"url": "https://www.messenger.com/",
+"cat": "Social",
+"color": "0a7cff",
+"summary": "Facebook messages and calls"
+},
+{
+"name": "WhatsApp",
+"url": "https://web.whatsapp.com/",
+"cat": "Social",
+"color": "1fa855",
+"summary": "Chats, linked to your phone"
+},
+{
+"name": "X",
+"url": "https://x.com/",
+"cat": "Social",
+"color": "14171a",
+"summary": "Short posts and news"
+},
+{
+"name": "Reddit",
+"url": "https://www.reddit.com/",
+"cat": "Social",
+"color": "ff4500",
+"summary": "Communities about everything"
+},
+{
+"name": "TikTok",
+"url": "https://www.tiktok.com/",
+"cat": "Social",
+"color": "161823",
+"summary": "Short videos"
+},
+{
+"name": "Threads",
+"url": "https://www.threads.com/",
+"cat": "Social",
+"color": "1c1c1c",
+"summary": "Text posts from Instagram"
+},
+{
+"name": "Bluesky",
+"url": "https://bsky.app/",
+"cat": "Social",
+"color": "0a7aff",
+"summary": "An open social network"
+},
+{
+"name": "Mastodon",
+"url": "https://mastodon.social/",
+"cat": "Social",
+"color": "6364ff",
+"summary": "The open, federated network"
+},
+{
+"name": "LinkedIn",
+"url": "https://www.linkedin.com/",
+"cat": "Social",
+"color": "0a66c2",
+"summary": "Work contacts and jobs"
+},
+{
+"name": "Pinterest",
+"url": "https://www.pinterest.com/",
+"cat": "Social",
+"color": "e60023",
+"summary": "Ideas and pictures to save"
+},
+{
+"name": "Snapchat",
+"url": "https://web.snapchat.com/",
+"cat": "Social",
+"color": "d9b800",
+"summary": "Chats and calls"
+},
+{
+"name": "Discord",
+"url": "https://discord.com/app",
+"cat": "Social",
+"color": "5865f2",
+"summary": "Voice, video and text chat"
+},
+{
+"name": "Telegram",
+"url": "https://web.telegram.org/",
+"cat": "Social",
+"color": "229ed9",
+"summary": "Chats, linked to your phone"
+},
+{
+"name": "Tumblr",
+"url": "https://www.tumblr.com/",
+"cat": "Social",
+"color": "36465d",
+"summary": "Blogs and fandoms"
+},
+{
+"name": "Gmail",
+"url": "https://mail.google.com/",
+"cat": "Google",
+"color": "d93025",
+"summary": "Email from Google"
+},
+{
+"name": "Google Calendar",
+"url": "https://calendar.google.com/",
+"cat": "Google",
+"color": "1a73e8",
+"summary": "Your days and meetings"
+},
+{
+"name": "Google Drive",
+"url": "https://drive.google.com/",
+"cat": "Google",
+"color": "188038",
+"summary": "Files in the cloud"
+},
+{
+"name": "Google Docs",
+"url": "https://docs.google.com/",
+"cat": "Google",
+"color": "1a73e8",
+"summary": "Documents, together"
+},
+{
+"name": "Google Photos",
+"url": "https://photos.google.com/",
+"cat": "Google",
+"color": "e37400",
+"summary": "Your photos, backed up"
+},
+{
+"name": "Google Maps",
+"url": "https://www.google.com/maps",
+"cat": "Google",
+"color": "188038",
+"summary": "Maps, routes and places"
+},
+{
+"name": "Google Keep",
+"url": "https://keep.google.com/",
+"cat": "Google",
+"color": "f29900",
+"summary": "Quick notes and lists"
+},
+{
+"name": "Google Translate",
+"url": "https://translate.google.com/",
+"cat": "Google",
+"color": "4285f4",
+"summary": "Words and pages in other languages"
+},
+{
+"name": "Google Meet",
+"url": "https://meet.google.com/",
+"cat": "Google",
+"color": "00832d",
+"summary": "Video calls"
+},
+{
+"name": "Outlook",
+"url": "https://outlook.live.com/",
+"cat": "Work",
+"color": "0f6cbd",
+"summary": "Email and calendar from Microsoft"
+},
+{
+"name": "Microsoft 365",
+"url": "https://www.office.com/",
+"cat": "Work",
+"color": "c43501",
+"summary": "Word, Excel and PowerPoint online"
+},
+{
+"name": "Microsoft Teams",
+"url": "https://teams.live.com/",
+"cat": "Work",
+"color": "5b5fc7",
+"summary": "Chats and meetings"
+},
+{
+"name": "OneDrive",
+"url": "https://onedrive.live.com/",
+"cat": "Work",
+"color": "0364b8",
+"summary": "Microsoft's file cloud"
+},
+{
+"name": "Notion",
+"url": "https://www.notion.so/",
+"cat": "Work",
+"color": "2f3437",
+"summary": "Notes, tables and wikis"
+},
+{
+"name": "Trello",
+"url": "https://trello.com/",
+"cat": "Work",
+"color": "0c66e4",
+"summary": "Boards for plans and projects"
+},
+{
+"name": "Slack",
+"url": "https://app.slack.com/",
+"cat": "Work",
+"color": "611f69",
+"summary": "Team chat"
+},
+{
+"name": "Asana",
+"url": "https://app.asana.com/",
+"cat": "Work",
+"color": "f06a6a",
+"summary": "Tasks for teams"
+},
+{
+"name": "Todoist",
+"url": "https://app.todoist.com/",
+"cat": "Work",
+"color": "dc4c3e",
+"summary": "To-dos everywhere"
+},
+{
+"name": "Dropbox",
+"url": "https://www.dropbox.com/",
+"cat": "Work",
+"color": "0061fe",
+"summary": "Files in the cloud"
+},
+{
+"name": "Zoom",
+"url": "https://app.zoom.us/wc",
+"cat": "Work",
+"color": "0b5cff",
+"summary": "Video calls in the browser"
+},
+{
+"name": "Canva",
+"url": "https://www.canva.com/",
+"cat": "Create",
+"color": "00a6b4",
+"summary": "Posters, posts and slides"
+},
+{
+"name": "Figma",
+"url": "https://www.figma.com/",
+"cat": "Create",
+"color": "a259ff",
+"summary": "Design together"
+},
+{
+"name": "Photopea",
+"url": "https://www.photopea.com/",
+"cat": "Create",
+"color": "18a497",
+"summary": "A photo editor in the browser"
+},
+{
+"name": "Excalidraw",
+"url": "https://excalidraw.com/",
+"cat": "Create",
+"color": "6965db",
+"summary": "A whiteboard, open source"
+},
+{
+"name": "diagrams.net",
+"url": "https://app.diagrams.net/",
+"cat": "Create",
+"color": "f08705",
+"summary": "Flowcharts, open source"
+},
+{
+"name": "Squoosh",
+"url": "https://squoosh.app/",
+"cat": "Create",
+"color": "e0447c",
+"summary": "Make pictures smaller, open source"
+},
+{
+"name": "Spotify",
+"url": "https://open.spotify.com/",
+"cat": "Music",
+"color": "1aa64a",
+"summary": "Music and podcasts"
+},
+{
+"name": "SoundCloud",
+"url": "https://soundcloud.com/",
+"cat": "Music",
+"color": "ff5500",
+"summary": "Music straight from its makers"
+},
+{
+"name": "Deezer",
+"url": "https://www.deezer.com/",
+"cat": "Music",
+"color": "a238ff",
+"summary": "Music and radio"
+},
+{
+"name": "Tidal",
+"url": "https://listen.tidal.com/",
+"cat": "Music",
+"color": "1b1b1f",
+"summary": "Music in high quality"
+},
+{
+"name": "Apple Music",
+"url": "https://music.apple.com/",
+"cat": "Music",
+"color": "fa2d48",
+"summary": "Apple's music library"
+},
+{
+"name": "ChatGPT",
+"url": "https://chatgpt.com/",
+"cat": "Assistants",
+"color": "10805f",
+"summary": "OpenAI's assistant"
+},
+{
+"name": "Claude",
+"url": "https://claude.ai/",
+"cat": "Assistants",
+"color": "c96442",
+"summary": "Anthropic's assistant"
+},
+{
+"name": "Gemini",
+"url": "https://gemini.google.com/",
+"cat": "Assistants",
+"color": "3d7bf0",
+"summary": "Google's assistant"
+},
+{
+"name": "Perplexity",
+"url": "https://www.perplexity.ai/",
+"cat": "Assistants",
+"color": "1f7a8c",
+"summary": "Answers with sources"
+},
+{
+"name": "GitHub",
+"url": "https://github.com/",
+"cat": "Developers",
+"color": "24292f",
+"summary": "Code, issues and releases"
+},
+{
+"name": "GitLab",
+"url": "https://gitlab.com/",
+"cat": "Developers",
+"color": "e24329",
+"summary": "Code and pipelines"
+},
+{
+"name": "Codeberg",
+"url": "https://codeberg.org/",
+"cat": "Developers",
+"color": "2185d0",
+"summary": "Code hosting run by a nonprofit"
+},
+{
+"name": "Stack Overflow",
+"url": "https://stackoverflow.com/",
+"cat": "Developers",
+"color": "e87922",
+"summary": "Questions and answers about code"
+},
+{
+"name": "DevDocs",
+"url": "https://devdocs.io/",
+"cat": "Developers",
+"color": "3b82c4",
+"summary": "Documentation, also offline"
+},
+{
+"name": "Wikipedia",
+"url": "https://www.wikipedia.org/",
+"cat": "Learn",
+"color": "54595d",
+"summary": "The free encyclopedia"
+},
+{
+"name": "Duolingo",
+"url": "https://www.duolingo.com/",
+"cat": "Learn",
+"color": "46a302",
+"summary": "Languages in short lessons"
+},
+{
+"name": "Khan Academy",
+"url": "https://www.khanacademy.org/",
+"cat": "Learn",
+"color": "0a7f64",
+"summary": "Free courses for everyone"
+},
+{
+"name": "OpenStreetMap",
+"url": "https://www.openstreetmap.org/",
+"cat": "Learn",
+"color": "5b8a3a",
+"summary": "The free map of the world"
+},
+{
+"name": "Amazon",
+"url": "https://www.amazon.com/",
+"cat": "Shopping",
+"color": "e47911",
+"summary": "Shopping"
+},
+{
+"name": "eBay",
+"url": "https://www.ebay.com/",
+"cat": "Shopping",
+"color": "0064d2",
+"summary": "Buy and sell"
+},
+{
+"name": "Etsy",
+"url": "https://www.etsy.com/",
+"cat": "Shopping",
+"color": "d5641c",
+"summary": "Handmade and vintage"
+},
+{
+"name": "Hacker News",
+"url": "https://news.ycombinator.com/",
+"cat": "News",
+"color": "ff6600",
+"summary": "Technology news and talk"
+},
+{
+"name": "BBC News",
+"url": "https://www.bbc.com/news",
+"cat": "News",
+"color": "b80000",
+"summary": "News from around the world"
+}
+]

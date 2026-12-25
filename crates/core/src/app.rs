@@ -4,7 +4,7 @@ use crate::desktop::Menu;
 use crate::run::{Progress, Runner, System};
 use crate::source::{Action, Can, Error, Package, Plan, Query, Source};
 use crate::store::Store;
-use crate::{assets, catalog, desktop, flatpak, fluid, github, info, merge, sources, version};
+use crate::{assets, catalog, desktop, flatpak, fluid, github, info, merge, sources, version, web};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -40,7 +40,7 @@ impl App {
     pub fn call(&self, cmd: &str, a: &Value) -> Result<Value, Error> {
         match cmd {
             "about" => Ok(
-                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "restart": cfg!(target_os = "linux") && std::path::Path::new("/run/reboot-required").exists() }),
+                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "browser": web::browser().map(|b| b.0), "restart": cfg!(target_os = "linux") && std::path::Path::new("/run/reboot-required").exists() }),
             ),
             "sources" => Ok(self.sources()),
             "installed" => Ok(self.installed(a)),
@@ -54,6 +54,14 @@ impl App {
             "pick" => catalog::pick(&*self.runner, text(a, "day")),
             "details" => self.details(a),
             "fluid" => Ok(self.fluid(a["check"].as_bool().unwrap_or(true))),
+            "web" => Ok(json!(web::sites()
+                .iter()
+                .map(|s| {
+                    let mut v = json!(web::package(s));
+                    v["cat"] = json!(s.cat);
+                    v
+                })
+                .collect::<Vec<_>>())),
             "link" => self.link(text(a, "url")),
             "plan" => Ok(json!(self.plan(a)?)),
             "open" => self.open(a),
@@ -187,6 +195,7 @@ impl App {
         }
         self.describe(&mut l);
         l.extend(self.links_here().into_iter().map(|x| x.0));
+        l.extend(web::here(&Menu::read(&self.dirs), &self.store.get("links")));
         problems.retain(|p| p["why"] != "This source can't do that.");
         json!({ "packages": l, "problems": problems })
     }
@@ -256,6 +265,9 @@ impl App {
                 .filter(|_| words.len() > 1)
                 .map(|x| fluid::package(x, "", "")),
         );
+        if a["only"].as_array().is_none_or(|o| o.iter().any(|x| x == "web")) {
+            l.extend(web::search(q));
+        }
         let mut m = merge::merge(l);
         // The same app from a package manager borrows the catalog's icon, words and type.
         let by: HashMap<String, &Value> = cards.iter().map(|c| (merge::plain(text(c, "name")), c)).collect();
@@ -294,6 +306,12 @@ impl App {
                 Err(e) if src.is_empty() => return Err(e),
                 Err(_) => {}
             }
+        }
+        if src == "web" {
+            let u = web::check(id)?;
+            return Ok(
+                json!({ "text": format!("Opens {} in a window of its own, with its own icon in your app menu. It's the website itself, so there is nothing to update, and you sign in like in a browser.", web::host(&u)), "home": u }),
+            );
         }
         if src == "fluid" || src == "link" {
             let repo = fluid::get(id)
@@ -361,6 +379,7 @@ impl App {
             let have = fluid::installed_windows();
             return l
                 .iter()
+                .filter(|x| x["repo"].is_string())
                 .filter_map(|x| {
                     let w = have
                         .iter()
@@ -464,12 +483,18 @@ impl App {
             (text(a, "job").to_string(), text(a, "source").to_string(), text(a, "id").to_string());
         let stop = Arc::new(AtomicBool::new(false));
         self.stops.lock().unwrap().insert(job.clone(), stop.clone());
-        let lane = if src == "fluid" || src == "link" { format!("{src}:{id}") } else { src.clone() };
+        let lane = if ["fluid", "link", "web"].contains(&src.as_str()) {
+            format!("{src}:{id}")
+        } else {
+            src.clone()
+        };
         let lane = self.busy.lock().unwrap().entry(lane).or_default().clone();
         let r = {
             let _mine = lane.lock().unwrap_or_else(|e| e.into_inner());
             if stop.load(Ordering::Relaxed) {
                 Err(Error::Stopped)
+            } else if src == "web" {
+                self.website(a)
             } else if src == "fluid" || src == "link" {
                 self.release(a, tell, &stop)
             } else {
@@ -487,6 +512,27 @@ impl App {
             self.store.note(what, &src, &id, name);
         }
         r
+    }
+
+    fn website(&self, a: &Value) -> Result<Value, Error> {
+        let id = web::check(text(a, "id"))?;
+        let known = web::sites().iter().find(|s| s.url == id).map_or("", |s| &s.name);
+        let name = Some(text(a, "name")).filter(|n| !n.is_empty()).unwrap_or(known);
+        match text(a, "action") {
+            "install" => web::add(&*self.runner, &id, name, text(a, "icon"))?,
+            "remove" => web::remove(&Menu::read(&self.dirs), &id, name)?,
+            _ => return Err(Error::Unsupported),
+        }
+        // Windows shortcuts can't say which site they belong to, so that is written down.
+        let _ = self.store.change("links", |l| {
+            if let Some(l) = l.as_array_mut().filter(|_| cfg!(windows)) {
+                l.retain(|x| x["web"] != id.as_str());
+                if text(a, "action") == "install" {
+                    l.push(json!({ "web": id, "name": web::clean_name(name, &id) }));
+                }
+            }
+        });
+        Ok(Value::Null)
     }
 
     /// Installs, updates or removes an app that comes straight from its releases.
@@ -567,6 +613,7 @@ impl App {
         let e = match src {
             "fluid" => fluid::get(id).and_then(|f| fluid::here(f, &menu)).and_then(|h| h.entry),
             "link" => menu.entries.iter().find(|e| e.repo == id).cloned(),
+            "web" => menu.entries.iter().find(|e| e.web == id).cloned(),
             _ => menu.entry_of(src, id, &*self.runner).cloned(),
         };
         let e = e.ok_or_else(|| {
@@ -610,14 +657,21 @@ fn uninstall_windows(cmd: &str) -> Result<(), Error> {
 pub fn read_catalog(t: &str) -> Result<Value, Error> {
     let bad = || Error::Failed("That isn't a FluidStore catalog.".into());
     let v: Value = serde_json::from_str(t).map_err(|_| bad())?;
-    let known = |s: &str| s == "fluid" || s == "link" || sources::get(s).is_some();
+    let known = |s: &str| s == "fluid" || s == "link" || s == "web" || sources::get(s).is_some();
     let apps: Vec<Package> = v["apps"]
         .as_array()
         .ok_or_else(bad)?
         .iter()
         .take(2000)
         .filter_map(|x| serde_json::from_value::<Package>(x.clone()).ok())
-        .filter(|p| known(&p.source) && crate::source::check_id(&p.id).is_ok())
+        .filter(|p| {
+            known(&p.source)
+                && if p.source == "web" {
+                    web::check(&p.id).is_ok()
+                } else {
+                    crate::source::check_id(&p.id).is_ok()
+                }
+        })
         .map(|p| Package {
             version: String::new(),
             new_version: String::new(),
@@ -837,6 +891,18 @@ mod tests {
             !file.exists()
                 && b.call("installed", &json!({})).unwrap()["packages"].as_array().unwrap().is_empty()
         );
+        // A web app needs a browser, so this part only runs where there is one.
+        if web::browser().is_some() {
+            let w = json!({ "source": "web", "action": "install", "id": "https://example.org/", "name": "Example", "icon": "<svg xmlns='http://www.w3.org/2000/svg'/>" });
+            b.job(&w, &mut |_| {}).unwrap();
+            let p = b.call("installed", &json!({})).unwrap()["packages"][0].clone();
+            assert_eq!(
+                (p["name"].as_str(), p["type"].as_str(), p["opens"].as_bool()),
+                (Some("Example"), Some("web"), Some(true))
+            );
+            b.job(&json!({ "source": "web", "action": "remove", "id": "https://example.org/", "name": "Example" }), &mut |_| {}).unwrap();
+            assert!(b.call("installed", &json!({})).unwrap()["packages"].as_array().unwrap().is_empty());
+        }
         std::fs::remove_dir_all(t).unwrap();
     }
 }

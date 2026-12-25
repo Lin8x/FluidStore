@@ -78,7 +78,7 @@ fn main() {
                 eprint!("\r{n:>3}%  {:<60.60}", p.step);
             }
         })
-    } else if cmd == "plan" && ["fluid", "link"].contains(&w(1).as_str()) {
+    } else if cmd == "plan" && ["fluid", "link", "web"].contains(&w(1).as_str()) {
         return println!("This would {} {} from its GitHub releases.\nAdd --yes to do it.", w(0), w(2));
     } else {
         app.call(&cmd, &args)

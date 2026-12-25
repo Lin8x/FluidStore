@@ -18,4 +18,9 @@ Run hold choco hexyl --yes; Run remove choco hexyl --yes; if (Has "choco" "hexyl
 Run updates | Select-Object -Last 1; Ok "updates"
 $f = (Run fluid --json | Out-String | ConvertFrom-Json) | Where-Object { $_.app.id -eq "fluidlibrary" }
 if ($f.file.name -notlike "*windows-x64-setup.exe") { throw "wrong file: $($f.file.name)" }; Ok "fluid: picks the Windows installer"
+Run install web https://www.wikipedia.org/ --yes
+$lnk = "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Wikipedia.lnk"
+$t = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+if ($t.Arguments -ne "--app=https://www.wikipedia.org/" -or -not (Test-Path $t.TargetPath)) { throw "wrong shortcut: $($t.TargetPath) $($t.Arguments)" }; Ok "web app: add ($($t.IconLocation))"
+Run remove web https://www.wikipedia.org/ --yes; if (Test-Path $lnk) { throw "still there" }; Ok "web app: remove"
 Write-Host "All real installs worked."

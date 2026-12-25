@@ -21,6 +21,8 @@ pub struct Entry {
     pub snap: String,
     /// Set in entries FluidStore wrote: the GitHub project the app came from.
     pub repo: String,
+    /// Set in entries FluidStore wrote for a web app: its address.
+    pub web: String,
 }
 
 /// Reads a .desktop file. Only the main section counts, not its extra actions.
@@ -47,6 +49,7 @@ pub fn read(text: &str) -> Option<Entry> {
             "X-Flatpak" => e.flatpak = v.into(),
             "X-SnapInstanceName" => e.snap = v.into(),
             "X-FluidStore-Repo" => e.repo = v.into(),
+            "X-FluidStore-Web" => e.web = v.into(),
             _ => {}
         }
     }

@@ -86,8 +86,40 @@ fn cards(text: &str) -> Result<Vec<Value>, Error> {
     Ok(v["hits"].as_array().into_iter().flatten().filter_map(card).collect())
 }
 
-/// `list` is popular, trending, recently-added, recently-updated or a category.
+/// Password managers, VPNs, encryption and so on. The catalog has no category of its own for these, so
+/// this joins its Security tag with a search for the two kinds that often lack it.
+fn security(r: &dyn Runner) -> Result<Vec<Value>, Error> {
+    let ask = |b: Value| r.fetch(&format!("{API}/search"), Some(&b.to_string())).and_then(|t| cards(&t));
+    let mut l = ask(
+        json!({ "query": "", "filters": [{ "filterType": "sub_categories", "value": "Security" }], "hits_per_page": 100 }),
+    )?;
+    for w in ["password", "vpn"] {
+        let more = ask(json!({ "query": w, "filters": [] })).unwrap_or_default();
+        l.extend(
+            more.into_iter()
+                .filter(|c| format!("{} {}", s(c, "name"), s(c, "summary")).to_lowercase().contains(w)),
+        );
+    }
+    let mut seen = std::collections::HashSet::new();
+    l.retain(|c| seen.insert(s(c, "flathub").to_string()));
+    // The well-known ones first.
+    let first = [
+        "com.bitwarden.desktop",
+        "org.keepassxc.KeePassXC",
+        "com.protonvpn.www",
+        "org.cryptomator.Cryptomator",
+        "me.proton.Pass",
+        "com.belmoussaoui.Authenticator",
+    ];
+    l.sort_by_key(|c| first.iter().position(|f| *f == s(c, "flathub")).unwrap_or(first.len()));
+    Ok(l)
+}
+
+/// `list` is popular, trending, recently-added, recently-updated, security or a category.
 pub fn browse(r: &dyn Runner, list: &str, page: u32) -> Result<Vec<Value>, Error> {
+    if list == "security" {
+        return if page > 1 { Ok(vec![]) } else { security(r) };
+    }
     let known = CATEGORIES.iter().any(|c| c.0 == list);
     if !known && !["popular", "trending", "recently-added", "recently-updated"].contains(&list) {
         return Err(Error::Failed("There is no such list.".into()));

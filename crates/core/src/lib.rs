@@ -17,3 +17,4 @@ pub mod source;
 pub mod sources;
 pub mod store;
 pub mod version;
+pub mod web;
