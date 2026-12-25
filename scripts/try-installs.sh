@@ -19,7 +19,7 @@ export HOME; HOME="$(mktemp -d)"; export XDG_DATA_HOME="$HOME/.local/share"
 "$F" info apt sl --json | see '"version": "[0-9]'; ok "apt: details"
 "$F" install apt sl --yes 2>/dev/null; has apt sl; ok "apt: install"
 "$F" hold apt sl --yes; "$F" installed --only apt --json | grep -B4 -A8 '"id": "sl"' | see '"held": true'; ok "apt: hold"
-"$F" unhold apt sl --yes; "$F" remove apt sl --yes 2>/dev/null; no apt sl; ok "apt: remove"
+"$F" remove apt sl --yes 2>/dev/null; no apt sl; ok "apt: remove, even when held"
 "$F" install apt no-such-package-here --yes 2>/dev/null && exit 1; ok "apt: a wrong name is an error"
 
 if flatpak --version >/dev/null 2>&1; then

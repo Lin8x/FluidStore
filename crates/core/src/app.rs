@@ -498,7 +498,10 @@ impl App {
             } else if src == "fluid" || src == "link" {
                 self.release(a, tell, &stop)
             } else {
-                self.plan(a).and_then(|p| self.runner.change(&p, tell, &stop)).map(|_| Value::Null)
+                self.plan(a)
+                    .and_then(|p| self.let_go(a, tell, &stop).map(|_| p))
+                    .and_then(|p| self.runner.change(&p, tell, &stop))
+                    .map(|_| Value::Null)
             }
         };
         self.stops.lock().unwrap().remove(&job);
@@ -512,6 +515,19 @@ impl App {
             self.store.note(what, &src, &id, name);
         }
         r
+    }
+
+    /// Package managers refuse to remove something that is held, and Chocolatey doesn't even say so.
+    fn let_go(&self, a: &Value, tell: &mut dyn FnMut(Progress), stop: &AtomicBool) -> Result<(), Error> {
+        let (s, id) = (source(text(a, "source"))?, text(a, "id"));
+        if text(a, "action") != "remove" || !s.can().contains(&Can::Hold) {
+            return Ok(());
+        }
+        let held = self.read(s, &Query::Held).unwrap_or_default();
+        if held.iter().any(|h| h.id.split(':').next() == id.split(':').next()) {
+            self.runner.change(&s.act(&Action::Hold { id: id.into(), on: false })?, tell, stop)?;
+        }
+        Ok(())
     }
 
     fn website(&self, a: &Value) -> Result<Value, Error> {
@@ -831,6 +847,16 @@ mod tests {
             assert!(a.job(&bad, &mut |_| {}).is_err());
         }
         assert_eq!(log.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_held_app_is_let_go_before_it_is_removed() {
+        let (a, log) = app(vec![("snap list", Ok("Name Version Rev Tracking Publisher Notes\npigment 4 1 latest/stable x held\nother 1 1 latest/stable x -\n"))]);
+        for id in ["pigment", "other"] {
+            a.job(&json!({ "source": "snap", "action": "remove", "id": id }), &mut |_| {}).unwrap();
+        }
+        let l: Vec<String> = log.lock().unwrap().iter().map(|p| p.args.join(" ")).collect();
+        assert_eq!(l, ["refresh --unhold pigment", "remove pigment", "remove other"]);
     }
 
     #[test]
