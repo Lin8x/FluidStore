@@ -20,6 +20,10 @@ struct Tool {
     update_all: &'static [&'static str],
     remove: &'static [&'static str],
     purge: &'static [&'static str],
+    info: &'static [&'static str],
+    held: &'static [&'static str],
+    hold: &'static [&'static str],
+    unhold: &'static [&'static str],
     /// Changes need the system's permission prompt.
     admin: bool,
     ok: &'static [i32],
@@ -27,7 +31,8 @@ struct Tool {
 }
 
 use Can::*;
-const FULL: &[Can] = &[Search, List, Updates, Install, Update, Remove];
+const FULL: &[Can] = &[Search, List, Updates, Install, Update, Remove, Info];
+const HOLDS: &[Can] = &[Search, List, Updates, Install, Update, Remove, Info, Hold];
 
 const NONE: Tool = Tool {
     id: "",
@@ -43,6 +48,10 @@ const NONE: Tool = Tool {
     update_all: &[],
     remove: &[],
     purge: &[],
+    info: &[],
+    held: &[],
+    hold: &[],
+    unhold: &[],
     admin: false,
     ok: &[],
     parse: |_, _, _| Ok(vec![]),
@@ -51,7 +60,7 @@ const NONE: Tool = Tool {
 #[rustfmt::skip]
 static TOOLS: &[Tool] = &[
     // Flatpak and snapd ask for permission themselves.
-    Tool { id: "flatpak", name: "Flatpak", program: "flatpak", can: FULL,
+    Tool { id: "flatpak", name: "Flatpak", program: "flatpak", can: HOLDS,
         installed: &["flatpak", "list", "--app", "--columns=application,name,version,origin"],
         updates: &["flatpak", "remote-ls", "--updates", "--app", "--columns=application,name,version,origin"],
         search: &["flatpak", "search", "--columns=application,name,version,remotes,description", "{q}"],
@@ -59,70 +68,70 @@ static TOOLS: &[Tool] = &[
         update: &["flatpak", "update", "-y", "--noninteractive", "{id}"],
         update_all: &["flatpak", "update", "-y", "--noninteractive"],
         remove: &["flatpak", "uninstall", "-y", "--noninteractive", "{id}"],
-        purge: &["flatpak", "uninstall", "-y", "--noninteractive", "--delete-data", "{id}"], parse: flatpak, ..NONE },
-    Tool { id: "snap", name: "Snap Store", program: "snap", can: FULL,
+        purge: &["flatpak", "uninstall", "-y", "--noninteractive", "--delete-data", "{id}"], held: &["flatpak", "mask"], hold: &["flatpak", "mask", "{id}"], unhold: &["flatpak", "mask", "--remove", "{id}"], info: &["flatpak", "info", "{id}"], parse: flatpak, ..NONE },
+    Tool { id: "snap", name: "Snap Store", program: "snap", can: HOLDS,
         installed: &["snap", "list"], updates: &["snap", "refresh", "--list"], search: &["snap", "find", "{q}"],
         install: &["snap", "install", "{id}"], update: &["snap", "refresh", "{id}"], update_all: &["snap", "refresh"],
-        remove: &["snap", "remove", "{id}"], purge: &["snap", "remove", "--purge", "{id}"], parse: snap, ..NONE },
-    Tool { id: "apt", name: "APT", kind: Kind::System, program: "apt-get", can: FULL, admin: true,
+        remove: &["snap", "remove", "{id}"], purge: &["snap", "remove", "--purge", "{id}"], held: &["snap", "list"], hold: &["snap", "refresh", "--hold", "{id}"], unhold: &["snap", "refresh", "--unhold", "{id}"], info: &["snap", "info", "{id}"], parse: snap, ..NONE },
+    Tool { id: "apt", name: "APT", kind: Kind::System, program: "apt-get", can: HOLDS, admin: true,
         installed: &["dpkg-query", "-W", "-f=${db:Status-Abbrev}\\t${binary:Package}\\t${Version}\\t${binary:Summary}\\n"],
         updates: &["apt", "list", "--upgradable"], search: &["apt-cache", "search", "--", "{q}"],
-        install: &["apt-get", "install", "-y", "--", "{id}"], update: &["apt-get", "install", "--only-upgrade", "-y", "--", "{id}"],
-        update_all: &["apt-get", "upgrade", "--with-new-pkgs", "-y"],
-        remove: &["apt-get", "remove", "-y", "--", "{id}"], purge: &["apt-get", "purge", "-y", "--", "{id}"], parse: apt, ..NONE },
+        install: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "-y", "--", "{id}"], update: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "--only-upgrade", "-y", "--", "{id}"],
+        update_all: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "upgrade", "--with-new-pkgs", "-y"],
+        remove: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "remove", "-y", "--", "{id}"], purge: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "purge", "-y", "--", "{id}"], held: &["apt-mark", "showhold"], hold: &["apt-mark", "hold", "--", "{id}"], unhold: &["apt-mark", "unhold", "--", "{id}"], info: &["apt-cache", "show", "--no-all-versions", "--", "{id}"], parse: apt, ..NONE },
     Tool { id: "dnf", name: "DNF", kind: Kind::System, program: "dnf", can: FULL, admin: true, ok: &[100],
         installed: &["rpm", "-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{SUMMARY}\\n"],
         updates: &["dnf", "-q", "check-update"], search: &["dnf", "-q", "search", "{q}"],
         install: &["dnf", "install", "-y", "--", "{id}"], update: &["dnf", "upgrade", "-y", "--", "{id}"],
-        update_all: &["dnf", "upgrade", "-y"], remove: &["dnf", "remove", "-y", "--", "{id}"], parse: dnf, ..NONE },
+        update_all: &["dnf", "upgrade", "-y"], remove: &["dnf", "remove", "-y", "--", "{id}"], info: &["dnf", "-q", "info", "--", "{id}"], parse: dnf, ..NONE },
     Tool { id: "zypper", name: "Zypper", kind: Kind::System, program: "zypper", can: FULL, admin: true, ok: &[100, 101, 104],
         installed: &["rpm", "-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{SUMMARY}\\n"],
         updates: &["zypper", "-q", "--non-interactive", "list-updates"], search: &["zypper", "-q", "--non-interactive", "search", "{q}"],
         install: &["zypper", "--non-interactive", "install", "--", "{id}"], update: &["zypper", "--non-interactive", "update", "--", "{id}"],
-        update_all: &["zypper", "--non-interactive", "update"], remove: &["zypper", "--non-interactive", "remove", "--", "{id}"], parse: zypper, ..NONE },
+        update_all: &["zypper", "--non-interactive", "update"], remove: &["zypper", "--non-interactive", "remove", "--", "{id}"], info: &["zypper", "-q", "--non-interactive", "info", "--", "{id}"], parse: zypper, ..NONE },
     // Arch doesn't support updating one package on its own, so every update is a full one.
     Tool { id: "pacman", name: "Pacman", kind: Kind::System, program: "pacman", can: FULL, admin: true, ok: &[1],
         installed: &["pacman", "-Q"], updates: &["pacman", "-Qu"], search: &["pacman", "-Ss", "--", "{q}"],
         install: &["pacman", "-S", "--noconfirm", "--needed", "--", "{id}"], update: &["pacman", "-Syu", "--noconfirm"],
         update_all: &["pacman", "-Syu", "--noconfirm"], remove: &["pacman", "-Rs", "--noconfirm", "--", "{id}"],
-        purge: &["pacman", "-Rns", "--noconfirm", "--", "{id}"], parse: pacman },
+        purge: &["pacman", "-Rns", "--noconfirm", "--", "{id}"], info: &["pacman", "-Si", "--", "{id}"], parse: pacman, ..NONE },
     Tool { id: "apk", name: "Alpine APK", kind: Kind::System, program: "apk", can: FULL, admin: true,
         installed: &["apk", "list", "--installed"], updates: &["apk", "list", "--upgradable"], search: &["apk", "search", "-v", "--", "{q}"],
         install: &["apk", "add", "--", "{id}"], update: &["apk", "add", "-u", "--", "{id}"], update_all: &["apk", "upgrade"],
-        remove: &["apk", "del", "--", "{id}"], purge: &["apk", "del", "--purge", "--", "{id}"], parse: apk, ..NONE },
+        remove: &["apk", "del", "--", "{id}"], purge: &["apk", "del", "--purge", "--", "{id}"], info: &["apk", "info", "-d", "-w", "-s", "--", "{id}"], parse: apk, ..NONE },
     Tool { id: "brew", name: "Homebrew", kind: Kind::System, program: "brew", can: FULL, ok: &[1],
         installed: &["brew", "list", "--versions"], updates: &["brew", "outdated", "--json=v2"], search: &["brew", "search", "{q}"],
         install: &["brew", "install", "{id}"], update: &["brew", "upgrade", "{id}"], update_all: &["brew", "upgrade"],
-        remove: &["brew", "uninstall", "{id}"], purge: &["brew", "uninstall", "--zap", "{id}"], parse: brew, ..NONE },
+        remove: &["brew", "uninstall", "{id}"], purge: &["brew", "uninstall", "--zap", "{id}"], info: &["brew", "desc", "{id}"], parse: brew, ..NONE },
     Tool { id: "fwupd", name: "LVFS firmware", kind: Kind::Firmware, program: "fwupdmgr", can: &[List, Updates, Update], ok: &[2],
         installed: &["fwupdmgr", "get-devices", "--json"], updates: &["fwupdmgr", "get-updates", "--json"],
         update: &["fwupdmgr", "update", "{id}", "--assume-yes", "--no-reboot-check"],
         update_all: &["fwupdmgr", "update", "--assume-yes", "--no-reboot-check"], parse: fwupd, ..NONE },
-    Tool { id: "winget", name: "WinGet", program: "winget", can: FULL,
+    Tool { id: "winget", name: "WinGet", program: "winget", can: HOLDS,
         installed: &["winget", "list", "--accept-source-agreements", "--disable-interactivity"],
         updates: &["winget", "upgrade", "--accept-source-agreements", "--disable-interactivity"],
         search: &["winget", "search", "--query", "{q}", "--accept-source-agreements", "--disable-interactivity"],
         install: &["winget", "install", "--id", "{id}", "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
         update: &["winget", "upgrade", "--id", "{id}", "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
         update_all: &["winget", "upgrade", "--all", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
-        remove: &["winget", "uninstall", "--id", "{id}", "--exact", "--silent", "--disable-interactivity"], parse: winget, ..NONE },
-    Tool { id: "scoop", name: "Scoop", program: "scoop", can: FULL,
+        remove: &["winget", "uninstall", "--id", "{id}", "--exact", "--silent", "--disable-interactivity"], held: &["winget", "pin", "list", "--disable-interactivity"], hold: &["winget", "pin", "add", "--id", "{id}", "--exact", "--disable-interactivity", "--accept-source-agreements"], unhold: &["winget", "pin", "remove", "--id", "{id}", "--exact", "--disable-interactivity"], info: &["winget", "show", "--id", "{id}", "--exact", "--accept-source-agreements", "--disable-interactivity"], parse: winget, ..NONE },
+    Tool { id: "scoop", name: "Scoop", program: "scoop", can: HOLDS,
         installed: &["scoop", "list"], updates: &["scoop", "status"], search: &["scoop", "search", "{q}"],
         install: &["scoop", "install", "{id}"], update: &["scoop", "update", "{id}"], update_all: &["scoop", "update", "*"],
-        remove: &["scoop", "uninstall", "{id}"], purge: &["scoop", "uninstall", "--purge", "{id}"], parse: scoop, ..NONE },
-    Tool { id: "choco", name: "Chocolatey", program: "choco", can: FULL, admin: true, ok: &[2],
+        remove: &["scoop", "uninstall", "{id}"], purge: &["scoop", "uninstall", "--purge", "{id}"], held: &["scoop", "list"], hold: &["scoop", "hold", "{id}"], unhold: &["scoop", "unhold", "{id}"], info: &["scoop", "info", "{id}"], parse: scoop, ..NONE },
+    Tool { id: "choco", name: "Chocolatey", program: "choco", can: HOLDS, admin: true, ok: &[2],
         installed: &["choco", "list", "-r"], updates: &["choco", "outdated", "-r"], search: &["choco", "search", "{q}", "-r"],
         install: &["choco", "install", "{id}", "-y"], update: &["choco", "upgrade", "{id}", "-y"], update_all: &["choco", "upgrade", "all", "-y"],
-        remove: &["choco", "uninstall", "{id}", "-y"], parse: choco, ..NONE },
-    Tool { id: "cargo", name: "Cargo", kind: Kind::Dev, program: "cargo", can: &[Search, List, Install, Update, Remove],
+        remove: &["choco", "uninstall", "{id}", "-y"], held: &["choco", "pin", "list", "-r"], hold: &["choco", "pin", "add", "-n={id}"], unhold: &["choco", "pin", "remove", "-n={id}"], info: &["choco", "info", "{id}"], parse: choco, ..NONE },
+    Tool { id: "cargo", name: "Cargo", kind: Kind::Dev, program: "cargo", can: &[Search, List, Install, Update, Remove, Info],
         installed: &["cargo", "install", "--list"], search: &["cargo", "search", "--limit", "50", "--", "{q}"],
         install: &["cargo", "install", "--locked", "--", "{id}"], update: &["cargo", "install", "--locked", "--", "{id}"],
-        remove: &["cargo", "uninstall", "--", "{id}"], parse: cargo, ..NONE },
+        remove: &["cargo", "uninstall", "--", "{id}"], info: &["cargo", "info", "{id}"], parse: cargo, ..NONE },
     Tool { id: "npm", name: "npm", kind: Kind::Dev, program: "npm", can: FULL, ok: &[1],
         installed: &["npm", "ls", "-g", "--json", "--depth=0"], updates: &["npm", "outdated", "-g", "--json"],
         search: &["npm", "search", "--json", "--", "{q}"], install: &["npm", "install", "-g", "--", "{id}"],
         update: &["npm", "install", "-g", "--", "{id}@latest"], update_all: &["npm", "update", "-g"],
-        remove: &["npm", "uninstall", "-g", "--", "{id}"], parse: npm, ..NONE },
+        remove: &["npm", "uninstall", "-g", "--", "{id}"], info: &["npm", "view", "{id}"], parse: npm, ..NONE },
     Tool { id: "pipx", name: "pipx", kind: Kind::Dev, program: "pipx", can: &[List, Install, Update, Remove],
         installed: &["pipx", "list", "--json"], install: &["pipx", "install", "{id}"], update: &["pipx", "upgrade", "{id}"],
         update_all: &["pipx", "upgrade-all"], remove: &["pipx", "uninstall", "{id}"], parse: pipx, ..NONE },
@@ -178,10 +187,17 @@ impl Source for Tool {
                 }
                 self.plan(self.search, "", "", &w)
             }
+            Query::Info(id) => self.plan(self.info, check_id(id)?, "", ""),
+            Query::Held => self.plan(self.held, "", "", ""),
         }
     }
     fn parse(&self, q: &Query, out: &str) -> R<Vec<Package>> {
-        (self.parse)(self.id, q, out)
+        match q {
+            Query::Held => Ok(held(self.id, out)),
+            // One package, with the tool's own words as its description. App::details reads it.
+            Query::Info(id) => Ok(vec![Package { summary: out.trim().into(), ..pkg(self.id, id, id, "") }]),
+            _ => (self.parse)(self.id, q, out),
+        }
     }
     fn act(&self, a: &Action) -> R<Plan> {
         let mut p = match a {
@@ -196,6 +212,9 @@ impl Source for Tool {
             Action::Remove { id, purge } => {
                 let t = if *purge && !self.purge.is_empty() { self.purge } else { self.remove };
                 self.plan(t, check_id(id)?, "", "")
+            }
+            Action::Hold { id, on } => {
+                self.plan(if *on { self.hold } else { self.unhold }, check_id(id)?, "", "")
             }
         }?;
         p.admin = self.admin;
@@ -222,6 +241,35 @@ fn pkg(source: &str, id: &str, name: &str, version: &str) -> Package {
         version: version.trim().into(),
         ..Default::default()
     }
+}
+
+/// Names of packages kept on their version.
+fn held(src: &str, out: &str) -> Vec<Package> {
+    let l: Vec<String> = match src {
+        "flatpak" => out
+            .lines()
+            .map(|l| l.trim().trim_start_matches("app/").split('/').next().unwrap_or("").to_string())
+            .filter(|l| l.contains('.') && !l.contains(' '))
+            .collect(),
+        "snap" => out
+            .lines()
+            .filter(|l| l.split_whitespace().last().is_some_and(|n| n.split(',').any(|x| x == "held")))
+            .filter_map(|l| l.split_whitespace().next().map(String::from))
+            .collect(),
+        "winget" => table(out, "Name")
+            .iter()
+            .filter_map(|r| r.get("Id").cloned())
+            .filter(|i| check_id(i).is_ok())
+            .collect(),
+        "scoop" => out
+            .lines()
+            .filter(|l| l.contains("Held package"))
+            .filter_map(|l| l.split_whitespace().next().map(String::from))
+            .collect(),
+        "choco" => out.lines().filter_map(|l| l.split_once('|').map(|x| x.0.to_string())).collect(),
+        _ => out.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect(),
+    };
+    l.iter().map(|n| Package { held: true, ..pkg(src, n, n, "") }).collect()
 }
 
 fn json(out: &str) -> R<Value> {
@@ -276,7 +324,7 @@ fn snap(src: &str, q: &Query, out: &str) -> R<Vec<Package>> {
                     p.origin = c.get(3).unwrap_or(&"").to_string();
                 }
                 Query::Updates => p.new_version = std::mem::take(&mut p.version),
-                Query::Search(_) => p.summary = c.get(4..).unwrap_or(&[]).join(" "),
+                _ => p.summary = c.get(4..).unwrap_or(&[]).join(" "),
             }
             Some(p)
         })
@@ -301,9 +349,7 @@ fn apt(src: &str, q: &Query, out: &str) -> R<Vec<Package>> {
                 let origin = suite.split(',').next().unwrap_or("").to_string();
                 Some(Package { new_version: new.into(), origin, ..pkg(src, name, name, old) })
             }
-            Query::Search(_) => {
-                l.split_once(" - ").map(|(n, d)| Package { summary: d.into(), ..pkg(src, n, n, "") })
-            }
+            _ => l.split_once(" - ").map(|(n, d)| Package { summary: d.into(), ..pkg(src, n, n, "") }),
         })
         .collect())
 }
@@ -341,7 +387,7 @@ fn dnf(src: &str, q: &Query, out: &str) -> R<Vec<Package>> {
             })
             .collect(),
         // dnf 4 writes "name.arch : text", dnf 5 writes " name.arch<tab>text".
-        Query::Search(_) => out
+        _ => out
             .lines()
             .filter_map(|l| {
                 let (n, d) = l.split_once('\t').or_else(|| l.split_once(" : "))?;
@@ -429,7 +475,7 @@ fn apk(src: &str, q: &Query, out: &str) -> R<Vec<Package>> {
                 Query::Search(_) => {
                     p.summary = l.split_once(" - ").map(|x| x.1.trim().into()).unwrap_or_default()
                 }
-                Query::Installed => {}
+                _ => {}
             }
             Some(p)
         })
@@ -858,6 +904,22 @@ mod tests {
     }
 
     #[test]
+    fn reads_held_packages() {
+        assert_eq!(
+            short(&read(
+                "flatpak",
+                Query::Held,
+                "Masked patterns:\n  org.example.Pigment\n  app/org.example.B/x86_64/stable\n"
+            )),
+            [("org.example.Pigment", "", ""), ("org.example.B", "", "")]
+        );
+        assert!(read("flatpak", Query::Held, "No masked patterns\n").is_empty());
+        assert_eq!(short(&read("snap", Query::Held, "Name Version Rev Tracking Publisher Notes\npigment 4 1 latest/stable x held\nother 1 1 latest/stable x -\n")), [("pigment", "", "")]);
+        assert_eq!(short(&read("apt", Query::Held, "pigment\n")), [("pigment", "", "")]);
+        assert_eq!(short(&read("choco", Query::Held, "pigment|4.2\n")), [("pigment", "", "")]);
+    }
+
+    #[test]
     fn broken_answers_are_errors_not_empty_lists() {
         assert!(get("npm").unwrap().parse(&Query::Installed, "not json").is_err());
         assert!(get("fwupd").unwrap().parse(&Query::Updates, "{").is_err());
@@ -909,7 +971,7 @@ mod tests {
             get("apt").unwrap().act(&Action::Install { id: "pigment".into(), origin: "".into() }).unwrap();
         assert_eq!(
             (p.program.as_str(), p.args.join(" ").as_str(), p.admin),
-            ("apt-get", "install -y -- pigment", true)
+            ("apt-get", "-o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold -o APT::Status-Fd=1 install -y -- pigment", true)
         );
         let p = get("flatpak")
             .unwrap()

@@ -1,34 +1,155 @@
 use crate::source::{Error, Plan};
-use std::io::Read;
-use std::process::{Command, Stdio};
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// Runs plans. Tests use a fake one, so they never touch the computer's packages.
+/// How far a change is: a percentage when the tool says one, and its latest words.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Progress {
+    pub percent: Option<u8>,
+    pub step: String,
+}
+
+pub type Tell<'a> = &'a mut dyn FnMut(Progress);
+
+/// Everything that reaches outside: commands and the network. Tests use a fake one, so they never
+/// touch the computer's packages.
 pub trait Runner: Send + Sync {
     fn has(&self, program: &str) -> bool;
     fn read(&self, plan: &Plan, timeout: Duration) -> Result<String, Error>;
     /// Runs a change, with the system's permission prompt when it needs one.
-    fn change(&self, plan: &Plan) -> Result<(), Error>;
+    fn change(&self, plan: &Plan, tell: Tell, stop: &AtomicBool) -> Result<(), Error>;
+    fn fetch(&self, url: &str, post: Option<&str>) -> Result<String, Error>;
+    /// Saves a web address to a file and returns its SHA-256.
+    fn download(&self, url: &str, to: &Path, tell: Tell, stop: &AtomicBool) -> Result<String, Error>;
 }
 
-pub struct System;
+pub struct System {
+    web: ureq::Agent,
+}
+
+impl Default for System {
+    fn default() -> Self {
+        let c = ureq::Agent::config_builder()
+            .https_only(true)
+            .timeout_connect(Some(Duration::from_secs(12)))
+            .timeout_recv_response(Some(Duration::from_secs(25)))
+            .timeout_recv_body(Some(Duration::from_secs(1800)))
+            .user_agent(concat!("FluidStore/", env!("CARGO_PKG_VERSION")))
+            .build();
+        System { web: c.into() }
+    }
+}
 
 fn command(program: &str) -> Command {
-    // On Windows many tools are .cmd shims, which only cmd.exe can start.
+    // On Windows many tools are .cmd shims, which need their full path.
+    let mut c = match find(program).filter(|_| cfg!(windows)) {
+        Some(p) => Command::new(p),
+        None => Command::new(program),
+    };
+    clean(&mut c);
     #[cfg(windows)]
-    if let Some(p) = find(program).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd"))) {
-        return Command::new(p);
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // No console window flashing up.
     }
-    Command::new(program)
+    c
 }
 
-fn find(program: &str) -> Option<std::path::PathBuf> {
+/// An AppImage adds its own folders to the environment. Programs started from here must not load
+/// libraries from inside FluidStore.
+pub fn clean(c: &mut Command) {
+    let Some(dir) = std::env::var("APPDIR").ok().filter(|d| d.len() > 1) else { return };
+    for (k, v) in std::env::vars() {
+        if let Some(v) = without(&v, &dir) {
+            if v.is_empty() {
+                c.env_remove(&k);
+            } else {
+                c.env(&k, v);
+            }
+        }
+    }
+    for k in ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_BACKEND", "GTK_THEME"] {
+        c.env_remove(k);
+    }
+}
+
+/// The value without the parts that point into `dir`, or nothing when there were none.
+fn without(value: &str, dir: &str) -> Option<String> {
+    value.contains(dir).then(|| {
+        value.split(':').filter(|p| !p.starts_with(dir) && !p.is_empty()).collect::<Vec<_>>().join(":")
+    })
+}
+
+pub fn find(program: &str) -> Option<std::path::PathBuf> {
     let exts: &[&str] = if cfg!(windows) { &["exe", "cmd", "bat"] } else { &[""] };
     std::env::split_paths(&std::env::var_os("PATH")?).find_map(|d| {
         exts.iter()
-            .map(|e| if e.is_empty() { d.join(program) } else { d.join(program).with_extension(e) })
+            .map(|e| if e.is_empty() { d.join(program) } else { d.join(format!("{program}.{e}")) })
             .find(|p| p.is_file())
     })
+}
+
+/// Reads "45%", apt's "dlstatus:1:45.2:Downloading" and "pmstatus:name:45.2:Unpacking".
+pub fn read_progress(line: &str) -> Option<Progress> {
+    let line = line.trim();
+    if let Some(r) = line.strip_prefix("dlstatus:").or_else(|| line.strip_prefix("pmstatus:")) {
+        let mut p = r.splitn(3, ':');
+        let (_, pc, step) = (p.next()?, p.next()?, p.next().unwrap_or(""));
+        // Downloading is the first half, installing the second.
+        let half = pc.parse::<f32>().ok()?.clamp(0.0, 100.0) / 2.0;
+        let pc = if line.starts_with("pm") { 50.0 + half } else { half };
+        return Some(Progress { percent: Some(pc as u8), step: step.trim().into() });
+    }
+    let text: String =
+        line.chars().filter(|c| !c.is_control() && !('\u{2580}'..='\u{259F}').contains(c)).collect();
+    let text = text.trim();
+    if text.len() < 2 {
+        return None;
+    }
+    let percent = text.find('%').and_then(|i| {
+        let d: String =
+            text[..i].chars().rev().skip_while(|c| *c == ' ').take_while(|c| c.is_ascii_digit()).collect();
+        d.chars().rev().collect::<String>().parse::<u8>().ok().filter(|p| *p <= 100)
+    });
+    Some(Progress { percent, step: text.chars().take(160).collect() })
+}
+
+fn collect(r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let (mut r, mut b) = (r, vec![]);
+        let _ = r.read_to_end(&mut b);
+        String::from_utf8_lossy(&b).into_owned()
+    })
+}
+
+fn spawn(mut c: Command) -> Result<Child, Error> {
+    c.env("LC_ALL", "C.UTF-8")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    c.spawn().map_err(|e| Error::Failed(e.to_string()))
+}
+
+fn last(text: &str) -> String {
+    text.lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| l.len() > 2 && !l.starts_with("pmstatus:") && !l.starts_with("dlstatus:"))
+        .unwrap_or("")
+        .trim_start_matches("E: ")
+        .trim_start_matches("error: ")
+        .to_string()
+}
+
+fn web_error(e: ureq::Error) -> Error {
+    match e {
+        ureq::Error::StatusCode(c) => Error::Failed(format!("The website answered with error {c}.")),
+        _ => Error::Offline,
+    }
 }
 
 impl Runner for System {
@@ -40,27 +161,11 @@ impl Runner for System {
         if !self.has(&plan.program) {
             return Err(Error::Missing(plan.program.clone()));
         }
-        let mut child = command(&plan.program)
-            .args(&plan.args)
-            .env("LC_ALL", "C.UTF-8")
-            .env("NO_COLOR", "1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| Error::Failed(e.to_string()))?;
-        // Read both pipes on their own threads: a full pipe would otherwise stop the tool.
-        let pipe = |r: Option<Box<dyn Read + Send>>| {
-            std::thread::spawn(move || {
-                let mut b = vec![];
-                if let Some(mut r) = r {
-                    let _ = r.read_to_end(&mut b);
-                }
-                String::from_utf8_lossy(&b).into_owned()
-            })
-        };
-        let out = pipe(child.stdout.take().map(|r| Box::new(r) as _));
-        let err = pipe(child.stderr.take().map(|r| Box::new(r) as _));
+        let mut c = command(&plan.program);
+        c.args(&plan.args);
+        let mut child = spawn(c)?;
+        // Both pipes are read on their own threads: a full pipe would otherwise stop the tool.
+        let (out, err) = (collect(child.stdout.take().unwrap()), collect(child.stderr.take().unwrap()));
         let start = Instant::now();
         let status = loop {
             if let Some(s) = child.try_wait().map_err(|e| Error::Failed(e.to_string()))? {
@@ -77,7 +182,7 @@ impl Runner for System {
         if status.success() || status.code().is_some_and(|c| plan.ok.contains(&c)) {
             return Ok(out);
         }
-        let why = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+        let why = last(&err);
         Err(Error::Failed(if why.is_empty() {
             format!("{} stopped with an error.", plan.program)
         } else {
@@ -85,27 +190,197 @@ impl Runner for System {
         }))
     }
 
-    fn change(&self, plan: &Plan) -> Result<(), Error> {
+    fn change(&self, plan: &Plan, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
         if !self.has(&plan.program) {
             return Err(Error::Missing(plan.program.clone()));
         }
-        let mut c = if plan.admin && cfg!(target_os = "linux") {
+        let mut c = if plan.admin && cfg!(target_os = "linux") && !is_root() {
             if !self.has("pkexec") {
                 return Err(Error::Missing("pkexec".into()));
             }
-            let mut c = Command::new("pkexec");
+            let mut c = command("pkexec");
             c.arg(find(&plan.program).unwrap_or_else(|| plan.program.clone().into()));
             c
         } else {
             command(&plan.program)
         };
-        let s = c.args(&plan.args).stdin(Stdio::null()).status().map_err(|e| Error::Failed(e.to_string()))?;
-        match s.code() {
-            _ if s.success() => Ok(()),
-            Some(126) if plan.admin => {
+        c.args(&plan.args);
+        let mut child = spawn(c)?;
+        let err = collect(child.stderr.take().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let mut out = child.stdout.take().unwrap();
+        // Progress bars rewrite their line with a carriage return, so split on that too.
+        std::thread::spawn(move || {
+            let (mut buf, mut line) = ([0u8; 4096], vec![]);
+            while let Ok(n) = out.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                for b in &buf[..n] {
+                    if *b == b'\n' || *b == b'\r' {
+                        let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+                        line.clear();
+                    } else {
+                        line.push(*b);
+                    }
+                }
+            }
+            let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+        });
+        let (mut said, mut percent) = (String::new(), None);
+        let status = loop {
+            while let Ok(l) = rx.try_recv() {
+                if !l.trim().is_empty() {
+                    said = l.clone();
+                }
+                if let Some(mut p) = read_progress(&l) {
+                    percent = p.percent.or(percent);
+                    p.percent = percent;
+                    tell(p);
+                }
+            }
+            if let Some(s) = child.try_wait().map_err(|e| Error::Failed(e.to_string()))? {
+                break s;
+            }
+            // A change that runs as administrator can't be stopped halfway from here, and shouldn't be.
+            if stop.load(Ordering::Relaxed) && !plan.admin {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Error::Stopped);
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        };
+        let err = err.join().unwrap_or_default();
+        while let Ok(l) = rx.try_recv() {
+            if !l.trim().is_empty() {
+                said = l;
+            }
+        }
+        match status.code() {
+            _ if status.success() => Ok(()),
+            Some(126 | 127) if plan.admin && cfg!(target_os = "linux") => {
                 Err(Error::Failed("Permission wasn't given, so nothing changed.".into()))
             }
-            _ => Err(Error::Failed(format!("{} stopped with an error.", plan.program))),
+            Some(c) if plan.ok.contains(&c) => Ok(()),
+            _ => {
+                let why = Some(last(&err)).filter(|w| !w.is_empty()).unwrap_or_else(|| last(&said));
+                Err(Error::Failed(if why.is_empty() {
+                    format!("{} stopped with an error.", plan.program)
+                } else {
+                    why
+                }))
+            }
         }
+    }
+
+    fn fetch(&self, url: &str, post: Option<&str>) -> Result<String, Error> {
+        let r = match post {
+            Some(b) => self.web.post(url).header("content-type", "application/json").send(b),
+            None => self.web.get(url).header("accept", "application/json, text/plain, */*").call(),
+        };
+        r.map_err(web_error)?.body_mut().with_config().limit(24 << 20).read_to_string().map_err(web_error)
+    }
+
+    fn download(&self, url: &str, to: &Path, tell: Tell, stop: &AtomicBool) -> Result<String, Error> {
+        use sha2::{Digest, Sha256};
+        let mut r = self.web.get(url).call().map_err(web_error)?;
+        let all =
+            r.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
+        let io = |e: std::io::Error| Error::Failed(format!("The file couldn't be saved: {e}"));
+        let mut f = std::fs::File::create(to).map_err(io)?;
+        let (mut body, mut hash, mut done, mut shown) =
+            (r.body_mut().as_reader(), Sha256::new(), 0u64, 255u8);
+        let mut buf = vec![0u8; 128 << 10];
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return Err(Error::Stopped);
+            }
+            let n = body.read(&mut buf).map_err(|_| Error::Offline)?;
+            if n == 0 {
+                break;
+            }
+            f.write_all(&buf[..n]).map_err(io)?;
+            hash.update(&buf[..n]);
+            done += n as u64;
+            let pc = (done * 100).checked_div(all).unwrap_or(0).min(100) as u8;
+            if pc != shown {
+                shown = pc;
+                tell(Progress { percent: (all > 0).then_some(pc), step: "Downloading".into() });
+            }
+        }
+        if all > 0 && done != all {
+            return Err(Error::Offline);
+        }
+        f.sync_all().map_err(io)?;
+        Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    }
+}
+
+fn is_root() -> bool {
+    #[cfg(target_os = "linux")]
+    return std::fs::read_to_string("/proc/self/status")
+        .is_ok_and(|s| s.lines().any(|l| l.starts_with("Uid:\t0\t")));
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_progress_from_many_tools() {
+        for (l, pc) in [
+            ("dlstatus:1:50.0:Retrieving file 1 of 1", Some(25)),
+            ("pmstatus:pigment:50.0:Unpacking pigment", Some(75)),
+            ("Installing 1/2… 45%", Some(45)),
+            ("  ██████▒▒▒▒  12 %", Some(12)),
+            ("Reading package lists...", None),
+            ("999% weird", None),
+        ] {
+            assert_eq!(read_progress(l).unwrap().percent, pc, "{l}");
+        }
+        assert!(read_progress("  ").is_none());
+        assert_eq!(
+            read_progress("pmstatus:pigment:50.0:Unpacking pigment").unwrap().step,
+            "Unpacking pigment"
+        );
+    }
+
+    #[test]
+    fn keeps_its_own_folders_out_of_other_programs() {
+        assert_eq!(without("/tmp/.mount_x/usr/lib:/usr/lib", "/tmp/.mount_x").as_deref(), Some("/usr/lib"));
+        assert_eq!(without("/tmp/.mount_x/usr/lib", "/tmp/.mount_x").as_deref(), Some(""));
+        assert_eq!(without("/usr/lib", "/tmp/.mount_x"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn runs_reports_and_stops() {
+        let s = System::default();
+        let mut seen = vec![];
+        s.change(
+            &Plan::new("sh", &["-c", "echo 'Fetching 40%'; echo done"]),
+            &mut |p| seen.push(p),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(seen.iter().any(|p| p.percent == Some(40)));
+        let e = s.change(
+            &Plan::new("sh", &["-c", "echo 'error: no such app' >&2; exit 3"]),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        );
+        assert_eq!(e, Err(Error::Failed("no such app".into())));
+        let t = Instant::now();
+        assert_eq!(
+            s.change(&Plan::new("sleep", &["9"]), &mut |_| {}, &AtomicBool::new(true)),
+            Err(Error::Stopped)
+        );
+        assert!(t.elapsed().as_secs() < 3);
+        assert!(matches!(
+            s.read(&Plan::new("sleep", &["9"]), Duration::from_millis(80)),
+            Err(Error::Failed(_))
+        ));
     }
 }

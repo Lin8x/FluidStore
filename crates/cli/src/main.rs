@@ -7,9 +7,10 @@ const HELP: &str = "FluidStore: every app source from one place
   fluidstore search <words>               Look in every source
   fluidstore installed                    Everything installed
   fluidstore updates                      Everything that can be updated
+  fluidstore info <source> <id>           What a source says about one app
   fluidstore fluid                        The Fluid apps, and which have updates
-  fluidstore open <fluid app>             Open a Fluid app
-  fluidstore install <source> <id> [remote]
+  fluidstore open <source> <id>           Open an app
+  fluidstore install <source> <id> [remote]   Sources include fluid, and link for a GitHub project
   fluidstore update <source> <id>
   fluidstore update-all <source>
   fluidstore remove <source> <id> [--purge]
@@ -39,13 +40,22 @@ fn main() {
         "install" | "update" | "update-all" | "remove" => {
             if has("--yes") { "run" } else { "plan" }.to_string()
         }
-        "open" => {
-            args["id"] = json!(w(1));
-            "open".into()
-        }
+        "info" => "details".into(),
         c => c.to_string(),
     };
-    match App::default().call(&cmd, &args) {
+    let app = App::new(None);
+    let done = if cmd == "run" {
+        app.job(&args, &mut |p| {
+            if let Some(n) = p.percent {
+                eprint!("\r{n:>3}%  {:<60.60}", p.step);
+            }
+        })
+    } else if cmd == "plan" && ["fluid", "link"].contains(&w(1).as_str()) {
+        return println!("This would {} {} from its GitHub releases.\nAdd --yes to do it.", w(0), w(2));
+    } else {
+        app.call(&cmd, &args)
+    };
+    match done {
         Ok(v) if has("--json") => println!("{v:#}"),
         Ok(v) => show(&cmd, &v),
         Err(e) => {

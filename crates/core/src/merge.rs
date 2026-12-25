@@ -8,6 +8,13 @@ use serde::Serialize;
 pub struct Merged {
     pub name: String,
     pub summary: String,
+    #[serde(rename = "type")]
+    pub what: String,
+    pub icon: String,
+    /// The catalog's id, when the catalog knows this app.
+    pub flathub: String,
+    /// Maker, license and so on, from the catalog.
+    pub extra: serde_json::Value,
     /// The copies, in the order the sources were given (the person's preference).
     pub from: Vec<Package>,
 }
@@ -17,9 +24,8 @@ pub struct Merged {
 /// places where anyone can publish under any name (npm, Docker Hub and the like): a stranger's
 /// package must never look like another copy of an app people trust.
 fn key(p: &Package) -> String {
-    let k: String = p.name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
-    let open = sources::get(&p.source).is_some_and(|s| matches!(s.kind(), Kind::Dev | Kind::Servers));
-    if open
+    let k = plain(&p.name);
+    if open_to_all(&p.source)
         || k.chars().count() < 3
         || ["app", "client", "core", "desktop", "server", "tool", "tools"].contains(&k.as_str())
     {
@@ -28,17 +34,41 @@ fn key(p: &Package) -> String {
     k
 }
 
+pub fn plain(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Anyone can publish here under any name.
+pub fn open_to_all(source: &str) -> bool {
+    sources::get(source).is_some_and(|s| matches!(s.kind(), Kind::Dev | Kind::Servers))
+}
+
 pub fn merge(all: Vec<Package>) -> Vec<Merged> {
     let mut at = std::collections::HashMap::new();
     let mut out: Vec<Merged> = vec![];
     for p in all {
         let i = *at.entry(key(&p)).or_insert_with(|| {
-            out.push(Merged { name: p.name.clone(), summary: String::new(), from: vec![] });
+            out.push(Merged {
+                name: p.name.clone(),
+                summary: String::new(),
+                what: p.what.clone(),
+                icon: p.icon.clone(),
+                flathub: String::new(),
+                extra: serde_json::Value::Null,
+                from: vec![],
+            });
             out.len() - 1
         });
         let m = &mut out[i];
         if m.summary.is_empty() {
             m.summary = p.summary.clone();
+        }
+        if m.icon.is_empty() {
+            m.icon = p.icon.clone();
+        }
+        // A store knows an app is an app; a package manager only knows it is a package.
+        if m.what.is_empty() || m.what == "package" {
+            m.what = p.what.clone();
         }
         // Package managers write names in lower case; a store's spelling is nicer.
         if m.name == m.name.to_lowercase() && p.name != p.name.to_lowercase() {

@@ -20,6 +20,8 @@ pub enum Can {
     Install,
     Update,
     Remove,
+    Hold,
+    Info,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -38,6 +40,18 @@ pub struct Package {
     /// Remote, repository or channel inside the source.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub origin: String,
+    /// What it is: app, game, addon, cli, container, package or firmware. Empty when nobody knows.
+    #[serde(default, rename = "type", skip_serializing_if = "String::is_empty")]
+    pub what: String,
+    /// A web address, or a file on this device.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    /// Can be opened from here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opens: bool,
+    /// Kept on its version on purpose.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
 }
 
 /// One command, never a shell line, so nothing in a package name can turn into a command.
@@ -77,6 +91,7 @@ pub enum Action {
     Update { id: String },
     UpdateAll,
     Remove { id: String, purge: bool },
+    Hold { id: String, on: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +99,10 @@ pub enum Query {
     Installed,
     Updates,
     Search(String),
+    /// Everything the tool says about one package.
+    Info(String),
+    /// Packages kept on their version.
+    Held,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +112,8 @@ pub enum Error {
     Missing(String),
     Failed(String),
     Unreadable(String),
+    Offline,
+    Stopped,
 }
 
 impl std::fmt::Display for Error {
@@ -102,6 +123,8 @@ impl std::fmt::Display for Error {
             Error::BadId(id) => write!(f, "\"{id}\" isn't a valid package name."),
             Error::Missing(p) => write!(f, "{p} isn't on this device."),
             Error::Failed(m) => write!(f, "{m}"),
+            Error::Offline => write!(f, "Couldn't connect. Check your internet connection."),
+            Error::Stopped => write!(f, "Stopped. Nothing else was changed."),
             Error::Unreadable(m) => write!(f, "The answer couldn't be read: {m}"),
         }
     }

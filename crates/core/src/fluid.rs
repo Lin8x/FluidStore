@@ -1,8 +1,8 @@
-//! The Fluid apps: where they live, whether they are on this computer, and how to open them.
-use crate::assets::Asset;
-use crate::source::{Error, Package, Plan};
+//! The Fluid apps: where they live, whether they are on this device, and how to open them.
+use crate::desktop::{self, Entry, Menu};
+use crate::github;
+use crate::source::{Error, Package};
 use serde::Serialize;
-use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct App {
@@ -10,158 +10,124 @@ pub struct App {
     pub name: &'static str,
     pub summary: &'static str,
     pub repo: &'static str,
+    /// The app's official release key. FluidMessages publishes its list of hashes without a signature.
+    #[serde(skip)]
+    pub key: Option<&'static str>,
 }
 
 #[rustfmt::skip]
 pub const APPS: &[App] = &[
-    App { id: "fluidmusic", name: "FluidMusic", summary: "Your music, on your terms", repo: "FluidMusic" },
-    App { id: "fluidnettest", name: "FluidNettest", summary: "Network and security toolkit", repo: "FluidNettest" },
-    App { id: "fluidbudgeting", name: "FluidBudgeting", summary: "Take your money back", repo: "FluidBudgeting" },
-    App { id: "fluidmessages", name: "FluidMessages", summary: "Texts and chats in one inbox", repo: "FluidMessages" },
-    App { id: "fluidlibrary", name: "FluidLibrary", summary: "Your books, your shelf", repo: "FluidLibrary" },
-    App { id: "fluidgallery", name: "FluidGallery", summary: "A private photo library", repo: "FluidGallery" },
-    App { id: "fluidfiles", name: "FluidFiles", summary: "Files, moved and backed up", repo: "FluidFiles" },
-    App { id: "fluidlink", name: "FluidLink", summary: "Your phone and computers, as one", repo: "FluidLink" },
-    App { id: "fluidcamera", name: "FluidCamera", summary: "A private, fast camera", repo: "FluidCamera" },
-    App { id: "fluidtv", name: "FluidTV Launcher", summary: "A TV home screen without ads", repo: "FluidTV-Launcher" },
-    App { id: "openpacketlab", name: "OpenPacketLab", summary: "Build networks, watch packets", repo: "OpenPacketLab" },
-    App { id: "opendirectory", name: "OpenDirectory", summary: "Every computer you manage", repo: "OpenDirectory" },
-    App { id: "fashionablyquick", name: "FashionablyQuick", summary: "Outfits, sorted", repo: "FashionablyQuick" },
+    App { id: "fluidmusic", name: "FluidMusic", summary: "Your music, on your terms", repo: "Lin8x/FluidMusic", key: Some(include_str!("../keys/FluidMusic.asc")) },
+    App { id: "fluidnettest", name: "FluidNettest", summary: "Network and security toolkit", repo: "Lin8x/FluidNettest", key: Some(include_str!("../keys/FluidNettest.asc")) },
+    App { id: "fluidbudgeting", name: "FluidBudgeting", summary: "Take your money back", repo: "Lin8x/FluidBudgeting", key: Some(include_str!("../keys/FluidBudgeting.asc")) },
+    App { id: "fluidmessages", name: "FluidMessages", summary: "Texts and chats in one inbox", repo: "Lin8x/FluidMessages", key: None },
+    App { id: "fluidlibrary", name: "FluidLibrary", summary: "Your books, your shelf", repo: "Lin8x/FluidLibrary", key: Some(include_str!("../keys/FluidLibrary.asc")) },
+    App { id: "fluidgallery", name: "FluidGallery", summary: "A private photo library", repo: "Lin8x/FluidGallery", key: Some(include_str!("../keys/FluidGallery.asc")) },
+    App { id: "fluidfiles", name: "FluidFiles", summary: "Files, moved and backed up", repo: "Lin8x/FluidFiles", key: Some(include_str!("../keys/FluidFiles.asc")) },
+    App { id: "fluidlink", name: "FluidLink", summary: "Your phone and computers, as one", repo: "Lin8x/FluidLink", key: Some(include_str!("../keys/FluidLink.asc")) },
+    App { id: "fluidcamera", name: "FluidCamera", summary: "A private, fast camera", repo: "Lin8x/FluidCamera", key: Some(include_str!("../keys/FluidCamera.asc")) },
+    App { id: "fluidtv", name: "FluidTV Launcher", summary: "A TV home screen without ads", repo: "Lin8x/FluidTV-Launcher", key: Some(include_str!("../keys/FluidTV-Launcher.asc")) },
+    App { id: "openpacketlab", name: "OpenPacketLab", summary: "Build networks, watch packets", repo: "Lin8x/OpenPacketLab", key: Some(include_str!("../keys/OpenPacketLab.asc")) },
+    App { id: "opendirectory", name: "OpenDirectory", summary: "Every computer you manage", repo: "Lin8x/OpenDirectory", key: Some(include_str!("../keys/OpenDirectory.asc")) },
+    App { id: "fashionablyquick", name: "FashionablyQuick", summary: "Outfits, sorted", repo: "Lin8x/FashionablyQuick", key: Some(include_str!("../keys/FashionablyQuick.asc")) },
 ];
 
-pub fn latest(app: &App) -> Plan {
-    let url = format!("https://api.github.com/repos/Lin8x/{}/releases/latest", app.repo);
-    Plan::new(
-        "curl",
-        &[
-            "-fsSL",
-            "--proto",
-            "=https",
-            "--max-time",
-            "20",
-            "-H",
-            "Accept: application/vnd.github+json",
-            &url,
-        ],
-    )
+pub fn get(id: &str) -> Option<&'static App> {
+    APPS.iter().find(|a| a.id == id)
 }
 
-pub struct Release {
+/// Some apps call their desktop version "FluidMessages Web" or "OpenDirectory Admin Center".
+fn is(app: &App, name: &str) -> bool {
+    name == app.name || name.strip_prefix(app.name).is_some_and(|r| r.starts_with(' '))
+}
+
+/// A copy of a Fluid app on this device.
+#[derive(Debug, Clone, Default)]
+pub struct Here {
     pub version: String,
-    pub files: Vec<Asset>,
+    pub entry: Option<Entry>,
+    /// Windows: the command its own uninstaller uses.
+    pub uninstall: String,
 }
 
-pub fn read_release(out: &str) -> Result<Release, Error> {
-    let v: serde_json::Value = serde_json::from_str(out).map_err(|e| Error::Unreadable(e.to_string()))?;
-    let tag = v["tag_name"].as_str().ok_or_else(|| Error::Unreadable("the release has no version".into()))?;
-    let files = v["assets"].as_array().into_iter().flatten();
-    let files = files.filter_map(|a| {
-        Some(Asset {
-            name: a["name"].as_str()?.into(),
-            url: a["browser_download_url"].as_str()?.into(),
-            size: a["size"].as_u64().unwrap_or(0),
-        })
-    });
-    Ok(Release { version: tag.trim_start_matches('v').into(), files: files.collect() })
-}
-
-/// A launcher entry of one of the Fluid apps.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Entry {
-    pub app: &'static str,
-    pub version: String,
-    pub exec: Vec<String>,
-}
-
-impl Entry {
-    /// How big the AppImage behind this entry is, if it is one.
-    pub fn appimage_size(&self) -> Option<u64> {
-        let f = self.exec.iter().find(|w| w.to_lowercase().ends_with(".appimage"))?;
-        std::fs::metadata(f).ok().map(|m| m.len())
+impl Here {
+    /// How big the AppImage behind it is, if it is one.
+    pub fn size(&self) -> Option<u64> {
+        std::fs::metadata(github::appimage(self.entry.as_ref()?)?).ok().map(|m| m.len())
     }
 }
 
-/// Reads a .desktop file. Only the main section counts, not its extra actions.
-pub fn read_entry(text: &str) -> Option<Entry> {
-    let main = text
-        .lines()
-        .skip_while(|l| l.trim() != "[Desktop Entry]")
-        .skip(1)
-        .take_while(|l| !l.starts_with('['));
-    let (mut name, mut exec, mut version) = ("", "", "");
-    for l in main {
-        match l.split_once('=').map(|(k, v)| (k.trim(), v.trim())) {
-            Some(("Name", v)) => name = v,
-            Some(("Exec", v)) => exec = v,
-            Some(("X-AppImage-Version", v)) => version = v,
-            _ => {}
+pub fn here(app: &App, menu: &Menu) -> Option<Here> {
+    if cfg!(windows) {
+        return installed_windows().into_iter().find(|w| is(app, &w.0)).map(|(_, version, uninstall)| Here {
+            version,
+            entry: None,
+            uninstall,
+        });
+    }
+    let mine: Vec<&Entry> = menu.entries.iter().filter(|e| !e.hidden && is(app, &e.name)).collect();
+    // An entry whose AppImage is gone is only a leftover.
+    let e = mine.into_iter().find(|e| github::appimage(e).is_none_or(|p| p.is_file()))?;
+    Some(Here { version: e.version.clone(), entry: Some(e.clone()), uninstall: String::new() })
+}
+
+/// Name, version and uninstall command of everything in Windows' own list.
+pub fn installed_windows() -> Vec<(String, String, String)> {
+    #[cfg(windows)]
+    {
+        use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
+        const K: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+        const K32: &str = "Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+        let mut out = vec![];
+        for (root, path) in [(CURRENT_USER, K), (LOCAL_MACHINE, K), (LOCAL_MACHINE, K32)] {
+            let Ok(k) = root.open(path) else { continue };
+            for n in k.keys().into_iter().flatten() {
+                if let Ok(a) = k.open(&n) {
+                    if let Ok(name) = a.get_string("DisplayName") {
+                        out.push((
+                            name,
+                            a.get_string("DisplayVersion").unwrap_or_default(),
+                            a.get_string("UninstallString").unwrap_or_default(),
+                        ));
+                    }
+                }
+            }
         }
+        return out;
     }
-    // Some apps call their desktop version "FluidMessages Web" or "OpenDirectory Admin Center".
-    let app = APPS
+    #[cfg(not(windows))]
+    vec![]
+}
+
+/// Opens a Windows app by its Start menu shortcut.
+pub fn open_windows(name: &str) -> Result<(), Error> {
+    let dirs = [
+        ("APPDATA", "Microsoft\\Windows\\Start Menu\\Programs"),
+        ("PROGRAMDATA", "Microsoft\\Windows\\Start Menu\\Programs"),
+    ];
+    let mut todo: Vec<std::path::PathBuf> = dirs
         .iter()
-        .find(|a| name == a.name || name.strip_prefix(a.name).is_some_and(|r| r.starts_with(' ')))?;
-    let exec = words(exec);
-    (!exec.is_empty()).then(|| Entry { app: app.id, version: version.trim_start_matches('v').into(), exec })
-}
-
-/// Splits an Exec line by the desktop entry rules and drops field codes such as %U.
-fn words(s: &str) -> Vec<String> {
-    let (mut out, mut cur, mut quoted, mut any) = (vec![], String::new(), false, false);
-    let mut it = s.chars();
-    while let Some(c) = it.next() {
-        match c {
-            '"' => (quoted, any) = (!quoted, true),
-            '\\' if quoted => cur.extend(it.next()),
-            ' ' if !quoted => {
-                if any || !cur.is_empty() {
-                    out.push(std::mem::take(&mut cur));
+        .filter_map(|(v, p)| Some(std::path::PathBuf::from(std::env::var_os(v)?).join(p)))
+        .collect();
+    let (want, mut best) = (name.to_lowercase(), None::<(usize, std::path::PathBuf)>);
+    while let Some(d) = todo.pop() {
+        for f in std::fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()) {
+            if f.is_dir() {
+                todo.push(f);
+            } else if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+                let n = f.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+                // "Pigment 4.2 (x64)" in the list is "Pigment" in the menu.
+                if (n == want || want.starts_with(&format!("{n} ")) || n.starts_with(&format!("{want} ")))
+                    && !n.contains("uninstall")
+                    && best.as_ref().is_none_or(|b| n.len().abs_diff(want.len()) < b.0)
+                {
+                    best = Some((n.len().abs_diff(want.len()), f));
                 }
-                any = false;
-            }
-            '%' => {
-                if it.next() == Some('%') {
-                    cur.push('%');
-                }
-            }
-            c => cur.push(c),
-        }
-    }
-    if any || !cur.is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
-/// Where launcher entries live, the person's own first, so those win over the system's.
-pub fn entry_dirs() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let data =
-        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home.map(|h| h.join(".local/share")));
-    let sys = std::env::var("XDG_DATA_DIRS")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    data.into_iter().chain(sys.split(':').map(PathBuf::from)).map(|d| d.join("applications")).collect()
-}
-
-pub fn entries(dirs: &[impl AsRef<Path>]) -> Vec<Entry> {
-    let mut out: Vec<Entry> = vec![];
-    for d in dirs {
-        let Ok(files) = std::fs::read_dir(d) else { continue };
-        let mut files: Vec<PathBuf> = files
-            .flatten()
-            .map(|f| f.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "desktop"))
-            .collect();
-        files.sort();
-        for e in files.iter().filter_map(|p| read_entry(&std::fs::read_to_string(p).ok()?)) {
-            if !out.iter().any(|o| o.app == e.app) {
-                out.push(e);
             }
         }
     }
-    out
+    let (_, f) = best.ok_or_else(|| Error::Failed(format!("{name} has no Start menu shortcut to open.")))?;
+    desktop::start(&["explorer.exe".into(), f.to_string_lossy().into()])
 }
 
 pub fn package(app: &App, version: &str, new_version: &str) -> Package {
@@ -172,7 +138,9 @@ pub fn package(app: &App, version: &str, new_version: &str) -> Package {
         summary: app.summary.into(),
         version: version.into(),
         new_version: new_version.into(),
-        origin: String::new(),
+        what: "app".into(),
+        opens: true,
+        ..Default::default()
     }
 }
 
@@ -181,23 +149,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_launcher_entries() {
-        let t = "[Desktop Entry]\nName=FluidCamera\nExec=env DESKTOPINTEGRATION=1 \"/home/sam/My Apps/fluidcamera.appimage\" %U\nX-AppImage-Version=v0.7.0\n[Desktop Action photo]\nName=Take a photo\nExec=/wrong --photo\n";
-        let e = read_entry(t).unwrap();
-        assert_eq!((e.app, e.version.as_str()), ("fluidcamera", "0.7.0"));
-        assert_eq!(e.exec, ["env", "DESKTOPINTEGRATION=1", "/home/sam/My Apps/fluidcamera.appimage"]);
-        assert_eq!(
-            read_entry("[Desktop Entry]\nName=FluidMessages Web\nExec=/a\n").unwrap().app,
-            "fluidmessages"
-        );
-        assert!(read_entry("[Desktop Entry]\nName=FluidMusical\nExec=/a\n").is_none());
-        assert!(read_entry("[Desktop Entry]\nName=FluidMusic\nExec=\n").is_none());
-    }
-
-    #[test]
-    fn reads_releases() {
-        let r = read_release(r#"{"tag_name":"v1.2.0","assets":[{"name":"A.apk","browser_download_url":"https://example.org/A.apk","size":9}]}"#).unwrap();
-        assert_eq!((r.version.as_str(), r.files.len(), r.files[0].size), ("1.2.0", 1, 9));
-        assert!(read_release(r#"{"message":"Not Found"}"#).is_err());
+    fn knows_its_own_names() {
+        let a = |id| get(id).unwrap();
+        assert!(is(a("fluidmusic"), "FluidMusic") && is(a("fluidmessages"), "FluidMessages Web"));
+        assert!(!is(a("fluidmusic"), "FluidMusical"));
     }
 }

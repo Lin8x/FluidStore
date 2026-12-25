@@ -40,6 +40,9 @@ pub struct Asset {
     pub name: String,
     pub url: String,
     pub size: u64,
+    /// What GitHub says the file's hash is. Empty for old uploads.
+    #[serde(skip)]
+    pub sha256: String,
 }
 
 /// The best file for this device, or nothing when the release has none. `system` is the package
@@ -109,8 +112,10 @@ mod tests {
     use super::*;
 
     fn best(files: &str, os: Os, arch: Arch, sys: Option<&str>) -> String {
-        let l: Vec<Asset> =
-            files.split_whitespace().map(|n| Asset { name: n.into(), url: String::new(), size: 0 }).collect();
+        let l: Vec<Asset> = files
+            .split_whitespace()
+            .map(|n| Asset { name: n.into(), url: String::new(), size: 0, sha256: String::new() })
+            .collect();
         pick(&l, os, arch, sys).map(|a| a.name.clone()).unwrap_or_default()
     }
 

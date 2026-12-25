@@ -1,91 +1,126 @@
 //! The one door into the engine: `App::call` takes a JSON command and returns JSON.
-use crate::run::{Runner, System};
+//! `App::job` makes a change, tells how far it is, and writes it into the history.
+use crate::desktop::Menu;
+use crate::run::{Progress, Runner, System};
 use crate::source::{Action, Can, Error, Package, Plan, Query, Source};
-use crate::{assets, fluid, merge, sources, version};
+use crate::store::Store;
+use crate::{assets, catalog, desktop, flatpak, fluid, github, info, merge, sources, version};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub struct App {
     runner: Box<dyn Runner>,
-    entry_dirs: Vec<std::path::PathBuf>,
-}
-
-impl Default for App {
-    fn default() -> Self {
-        App { runner: Box::new(System), entry_dirs: fluid::entry_dirs() }
-    }
+    dirs: Vec<PathBuf>,
+    store: Store,
+    /// One change at a time per tool: two copies of a package manager would block each other.
+    busy: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    stops: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
 const WAIT: Duration = Duration::from_secs(90);
 /// How many sources are asked at once.
 const AT_ONCE: usize = 8;
+/// More search results than this help nobody.
+const MOST: usize = 600;
 
 impl App {
-    pub fn new(runner: Box<dyn Runner>, entry_dirs: Vec<std::path::PathBuf>) -> Self {
-        App { runner, entry_dirs }
+    /// The real one. `file` is where it remembers things.
+    pub fn new(file: Option<PathBuf>) -> Self {
+        Self::with(Box::<System>::default(), if cfg!(windows) { vec![] } else { desktop::data_dirs() }, file)
     }
 
-    /// Commands: sources, installed, updates, search {q}, fluid, plan and run {source, action, id, origin, purge},
-    /// open {id}. `only` limits any of the first four to some sources.
+    pub fn with(runner: Box<dyn Runner>, dirs: Vec<PathBuf>, file: Option<PathBuf>) -> Self {
+        App { runner, dirs, store: Store::open(file), busy: Default::default(), stops: Default::default() }
+    }
+
     pub fn call(&self, cmd: &str, a: &Value) -> Result<Value, Error> {
         match cmd {
+            "about" => Ok(
+                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH }),
+            ),
             "sources" => Ok(self.sources()),
-            "installed" => Ok(self.ask(Query::Installed, a)),
-            "updates" => Ok(self.ask(Query::Updates, a)),
-            "search" => {
-                let q = text(a, "q");
-                let mut v = self.ask(Query::Search(q.into()), a);
-                let l: Vec<Package> = serde_json::from_value(v["packages"].take()).unwrap_or_default();
-                let mut m = merge::merge(l);
-                merge::rank(&mut m, q);
-                Ok(json!({ "results": m, "problems": v["problems"] }))
-            }
+            "installed" => Ok(self.installed(a)),
+            "updates" => Ok(self.updates(a)),
+            "search" => Ok(self.search(a)),
+            "browse" => Ok(json!(catalog::browse(
+                &*self.runner,
+                text(a, "list"),
+                a["page"].as_u64().unwrap_or(1) as u32
+            )?)),
+            "pick" => catalog::pick(&*self.runner, text(a, "day")),
+            "details" => self.details(a),
             "fluid" => Ok(self.fluid(a["check"].as_bool().unwrap_or(true))),
+            "link" => self.link(text(a, "url")),
             "plan" => Ok(json!(self.plan(a)?)),
-            "run" => {
-                let p = self.plan(a)?;
-                self.runner.change(&p)?;
-                Ok(json!({ "ok": true, "plan": p }))
+            "open" => self.open(a),
+            "perms" => Ok(flatpak::read(&self.runner.read(&flatpak::show(text(a, "id"))?, WAIT)?)),
+            "set_perm" => {
+                self.quick(&flatpak::set(text(a, "id"), text(a, "key"), a["on"].as_bool().unwrap_or(false))?)
             }
-            "open" => self.open(text(a, "id")),
+            "reset_perms" => self.quick(&flatpak::reset(text(a, "id"))?),
+            "remotes" => Ok(flatpak::read_remotes(&self.runner.read(&flatpak::remotes(), WAIT)?)),
+            "add_remote" => self.quick(&flatpak::add_remote(text(a, "name"), text(a, "url"))?),
+            "remove_remote" => {
+                self.quick(&flatpak::remove_remote(text(a, "name"), a["user"].as_bool().unwrap_or(false))?)
+            }
+            "hold" => self.quick(
+                &source(text(a, "source"))?
+                    .act(&Action::Hold { id: text(a, "id").into(), on: a["on"].as_bool().unwrap_or(true) })?,
+            ),
+            "catalog" => self.catalog(text(a, "url")),
+            "stop" => {
+                if let Some(s) = self.stops.lock().unwrap().get(text(a, "job")) {
+                    s.store(true, Ordering::Relaxed);
+                }
+                Ok(Value::Null)
+            }
+            "load" => Ok(self.store.all()),
+            "save" => self
+                .store
+                .change(text(a, "key"), |v| *v = a["value"].clone())
+                .map(|_| Value::Null)
+                .map_err(Error::Failed),
             _ => Err(Error::Failed(format!("There is no command called {cmd}."))),
         }
     }
+
+    // ---- asking ----
 
     fn ready(&self) -> impl Iterator<Item = &'static dyn Source> + '_ {
         sources::all().filter(|s| self.runner.has(s.program()))
     }
 
     fn sources(&self) -> Value {
-        json!(sources::all()
-            .map(|s| json!({ "id": s.id(), "name": s.name(), "kind": s.kind(), "program": s.program(), "ready": self.runner.has(s.program()), "can": s.can() }))
-            .collect::<Vec<_>>())
+        json!(sources::all().map(|s| json!({ "id": s.id(), "name": s.name(), "kind": s.kind(), "program": s.program(), "ready": self.runner.has(s.program()), "can": s.can() })).collect::<Vec<_>>())
     }
 
     /// Asks every source that can answer, a few at a time. One that fails never hides the others.
-    fn ask(&self, q: Query, a: &Value) -> Value {
+    fn ask(&self, q: &Query, a: &Value, skip: &[&str]) -> (Vec<Package>, Vec<Value>) {
         let need = match q {
             Query::Installed => Can::List,
             Query::Updates => Can::Updates,
             Query::Search(_) => Can::Search,
+            Query::Info(_) => Can::Info,
+            Query::Held => Can::Hold,
         };
         let only: Option<Vec<&str>> =
             a["only"].as_array().map(|l| l.iter().filter_map(Value::as_str).collect());
         let list: Vec<_> = self
             .ready()
-            .filter(|s| s.can().contains(&need) && only.as_ref().is_none_or(|o| o.contains(&s.id())))
+            .filter(|s| {
+                s.can().contains(&need)
+                    && !skip.contains(&s.id())
+                    && only.as_ref().is_none_or(|o| o.contains(&s.id()))
+            })
             .collect();
         let (mut packages, mut problems) = (vec![], vec![]);
         for group in list.chunks(AT_ONCE) {
             let done: Vec<_> = std::thread::scope(|t| {
-                let h: Vec<_> = group
-                    .iter()
-                    .map(|s| {
-                        let q = &q;
-                        t.spawn(move || self.read(*s, q))
-                    })
-                    .collect();
+                let h: Vec<_> = group.iter().map(|s| t.spawn(move || self.read(*s, q))).collect();
                 h.into_iter()
                     .map(|h| {
                         h.join().unwrap_or_else(|_| {
@@ -103,7 +138,7 @@ impl App {
                 }
             }
         }
-        json!({ "packages": packages, "problems": problems })
+        (packages, problems)
     }
 
     fn read(&self, s: &dyn Source, q: &Query) -> Result<Vec<Package>, Error> {
@@ -112,20 +147,307 @@ impl App {
         let mut l = get(q)?;
         // Some tools list updates without the version you have now, so look that up.
         if *q == Query::Updates && l.iter().any(|p| p.version.is_empty()) {
-            let have: HashMap<String, String> =
-                get(&Query::Installed).unwrap_or_default().into_iter().map(|p| (p.id, p.version)).collect();
+            let have: HashMap<String, Package> =
+                get(&Query::Installed).unwrap_or_default().into_iter().map(|p| (p.id.clone(), p)).collect();
             for p in l.iter_mut().filter(|p| p.version.is_empty()) {
-                p.version = have.get(&p.id).cloned().unwrap_or_default();
+                p.version = have.get(&p.id).map(|h| h.version.clone()).unwrap_or_default();
             }
         }
         Ok(l)
     }
 
+    fn describe(&self, l: &mut [Package]) {
+        let menu = !self.dirs.is_empty();
+        if menu {
+            Menu::read(&self.dirs).describe(l, &*self.runner);
+        }
+        for p in l {
+            if p.what.is_empty() {
+                // A snap that isn't in the menu is a theme, a runtime or a codec.
+                p.what = if menu && p.source == "snap" { "package" } else { what(&p.source) }.into();
+            }
+            // Windows opens apps by their Start menu name.
+            p.opens |= cfg!(windows) && ["winget", "choco", "scoop"].contains(&p.source.as_str());
+        }
+    }
+
+    fn installed(&self, a: &Value) -> Value {
+        let ((mut l, mut problems), (held, _)) = std::thread::scope(|t| {
+            let h = t.spawn(|| self.ask(&Query::Held, a, &[]));
+            (self.ask(&Query::Installed, a, &[]), h.join().unwrap_or_default())
+        });
+        for h in held {
+            if let Some(p) = l
+                .iter_mut()
+                .find(|p| p.source == h.source && p.id.split(':').next() == h.id.split(':').next())
+            {
+                p.held = true;
+            }
+        }
+        self.describe(&mut l);
+        l.extend(self.links_here().into_iter().map(|x| x.0));
+        problems.retain(|p| p["why"] != "This source can't do that.");
+        json!({ "packages": l, "problems": problems })
+    }
+
+    fn updates(&self, a: &Value) -> Value {
+        let ((mut l, mut problems), (held, _)) = std::thread::scope(|t| {
+            let h = t.spawn(|| self.ask(&Query::Held, a, &[]));
+            (self.ask(&Query::Updates, a, &[]), h.join().unwrap_or_default())
+        });
+        l.retain(|p| {
+            !held.iter().any(|h| h.source == p.source && h.id.split(':').next() == p.id.split(':').next())
+        });
+        self.describe(&mut l);
+        for (mut p, repo) in self.links_here() {
+            match github::latest(&*self.runner, &repo) {
+                Ok(r) if version::newer(&r.version, &p.version) => {
+                    p.new_version = r.version;
+                    l.push(p);
+                }
+                Ok(_) => {}
+                Err(e) => problems.push(json!({ "source": "link", "name": p.name, "why": e.to_string() })),
+            }
+        }
+        json!({ "packages": l, "problems": problems })
+    }
+
+    fn search(&self, a: &Value) -> Value {
+        let q = text(a, "q");
+        // The catalog has names, icons and pictures, so it is asked first; Flatpak's own search is the
+        // way to look without internet.
+        let flat = self.runner.has("flatpak")
+            && a["only"].as_array().is_none_or(|o| o.iter().any(|x| x == "flatpak"));
+        let (cards, (mut l, problems)) = std::thread::scope(|t| {
+            let c = t.spawn(|| catalog::search(&*self.runner, q));
+            let others = self.ask(&Query::Search(q.into()), a, &["flatpak"]);
+            (c.join().unwrap_or(Err(Error::Offline)), others)
+        });
+        let cards = match cards {
+            Ok(c) => c,
+            Err(_) => {
+                if flat {
+                    if let Some(f) = sources::get("flatpak") {
+                        let mut found = self.read(f, &Query::Search(q.into())).unwrap_or_default();
+                        found.append(&mut l);
+                        l = found;
+                    }
+                }
+                vec![]
+            }
+        };
+        if flat && !cfg!(windows) {
+            let mut found: Vec<Package> =
+                cards.iter().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
+            found.append(&mut l);
+            l = found;
+        }
+        for p in l.iter_mut().filter(|p| p.what.is_empty()) {
+            p.what = what(&p.source).into();
+        }
+        let words = q.to_lowercase();
+        l.extend(
+            fluid::APPS
+                .iter()
+                .filter(|x| {
+                    x.name.to_lowercase().contains(&words) || x.summary.to_lowercase().contains(&words)
+                })
+                .filter(|_| words.len() > 1)
+                .map(|x| fluid::package(x, "", "")),
+        );
+        let mut m = merge::merge(l);
+        // The same app from a package manager borrows the catalog's icon, words and type.
+        let by: HashMap<String, &Value> = cards.iter().map(|c| (merge::plain(text(c, "name")), c)).collect();
+        for x in &mut m {
+            if x.from.iter().all(|p| merge::open_to_all(&p.source)) {
+                continue;
+            }
+            if let Some(c) = by.get(&merge::plain(&x.name)) {
+                x.flathub = text(c, "flathub").into();
+                x.extra = json!({ "dev": c["dev"], "foss": c["foss"], "license": c["license"], "verified": c["verified"] });
+                x.name = text(c, "name").into();
+                x.icon = text(c, "icon").into();
+                x.what = text(c, "type").into();
+                if !text(c, "summary").is_empty() {
+                    x.summary = text(c, "summary").into();
+                }
+            }
+        }
+        merge::rank(&mut m, q);
+        let all = m.len();
+        m.truncate(MOST);
+        json!({ "results": m, "all": all, "problems": problems })
+    }
+
+    /// One app in full. With a catalog id the catalog answers, otherwise the source's own tool.
+    fn details(&self, a: &Value) -> Result<Value, Error> {
+        let (src, id) = (text(a, "source"), text(a, "id"));
+        let flathub = match text(a, "flathub") {
+            "" if src == "flatpak" && matches!(text(a, "origin"), "" | "flathub") => Some(id),
+            "" => None,
+            f => Some(f),
+        };
+        if let Some(f) = flathub {
+            match catalog::details(&*self.runner, f) {
+                Ok(v) => return Ok(v),
+                Err(e) if src.is_empty() => return Err(e),
+                Err(_) => {}
+            }
+        }
+        if src == "fluid" || src == "link" {
+            let repo = fluid::get(id)
+                .map(|f| f.repo.to_string())
+                .or_else(|| github::repo(id))
+                .ok_or(Error::Unsupported)?;
+            let r = github::latest(&*self.runner, &repo)?;
+            let f = assets::pick(&r.files, assets::Os::here(), assets::Arch::here(), None);
+            return Ok(
+                json!({ "version": r.version, "text": fluid::get(id).map_or("", |f| f.summary), "releases": [{ "version": r.version, "text": r.notes }], "home": format!("https://github.com/{repo}"), "code": format!("https://github.com/{repo}"), "download": f.map(|f| f.size), "file": f.map(|f| f.name.clone()), "foss": fluid::get(id).map(|_| true), "license": fluid::get(id).map(|_| "Apache-2.0"), "dev": repo.split('/').next() }),
+            );
+        }
+        let s = source(src)?;
+        let l = self.read(s, &Query::Info(id.into()))?;
+        Ok(info::read(l.first().map_or("", |p| &p.summary)))
+    }
+
+    // ---- Fluid apps, links and catalogs ----
+
+    /// The Fluid apps with what is installed, what is new, and the file that fits this device.
+    fn fluid(&self, check: bool) -> Value {
+        let menu = Menu::read(&self.dirs);
+        let latest: Vec<Option<Result<github::Release, Error>>> = if !check {
+            fluid::APPS.iter().map(|_| None).collect()
+        } else {
+            std::thread::scope(|t| {
+                let h: Vec<_> = fluid::APPS
+                    .iter()
+                    .map(|a| t.spawn(move || github::latest(&*self.runner, a.repo)))
+                    .collect();
+                h.into_iter().map(|h| Some(h.join().unwrap_or(Err(Error::Offline)))).collect()
+            })
+        };
+        let l = fluid::APPS.iter().zip(latest).map(|(a, r)| {
+            let here = fluid::here(a, &menu);
+            let (new, file, why) = match r {
+                Some(Ok(r)) => (r.version.clone(), assets::pick(&r.files, assets::Os::here(), assets::Arch::here(), None).cloned(), None),
+                Some(Err(e)) => (String::new(), None, Some(e.to_string())),
+                None => (String::new(), None, None),
+            };
+            let mut old = here.as_ref().map(|h| h.version.clone()).unwrap_or_default();
+            let mut update = !old.is_empty() && !new.is_empty() && version::newer(&new, &old);
+            // Many launcher entries don't say their version, or keep an old one. An AppImage exactly as
+            // big as the newest one is the newest one; any other size means an update is waiting.
+            let size = here.as_ref().and_then(|h| h.size());
+            if let (Some(have), Some(f)) = (size, &file) {
+                if have == f.size {
+                    (old, update) = (new.clone(), false);
+                } else if old.is_empty() {
+                    update = f.name.to_lowercase().ends_with(".appimage");
+                }
+            }
+            // FluidStore can replace an AppImage or run a Windows installer. A .deb updates itself.
+            let ours = cfg!(windows) || here.is_none() || size.is_some();
+            json!({ "app": fluid::package(a, &old, &new), "installed": here.is_some(), "update": update && ours, "file": file, "can": ours && file.is_some(), "problem": why })
+        });
+        json!(l.collect::<Vec<_>>())
+    }
+
+    /// Apps installed from links, with their project.
+    fn links_here(&self) -> Vec<(Package, String)> {
+        let l = self.store.get("links");
+        let l = l.as_array().cloned().unwrap_or_default();
+        if cfg!(windows) {
+            let have = fluid::installed_windows();
+            return l
+                .iter()
+                .filter_map(|x| {
+                    let w = have
+                        .iter()
+                        .find(|w| w.0.to_lowercase().starts_with(&text(x, "name").to_lowercase()))?;
+                    Some((
+                        Package {
+                            source: "link".into(),
+                            id: text(x, "repo").into(),
+                            name: text(x, "name").into(),
+                            version: w.1.clone(),
+                            what: "app".into(),
+                            opens: true,
+                            ..Default::default()
+                        },
+                        text(x, "repo").to_string(),
+                    ))
+                })
+                .collect();
+        }
+        let menu = Menu::read(&self.dirs);
+        menu.entries
+            .iter()
+            .filter(|e| {
+                !e.repo.is_empty()
+                    && !fluid::APPS.iter().any(|a| a.repo == e.repo)
+                    && github::appimage(e).is_some_and(|p| p.is_file())
+            })
+            .map(|e| {
+                (
+                    Package {
+                        source: "link".into(),
+                        id: e.repo.clone(),
+                        name: e.name.clone(),
+                        summary: e.comment.clone(),
+                        version: e.version.clone(),
+                        what: "app".into(),
+                        icon: menu.icon(&e.icon),
+                        opens: true,
+                        ..Default::default()
+                    },
+                    e.repo.clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// Looks at a link before anything is installed.
+    fn link(&self, url: &str) -> Result<Value, Error> {
+        let repo = github::repo(url).ok_or_else(|| {
+            Error::Failed("That isn't a GitHub project. Paste a link like github.com/someone/app.".into())
+        })?;
+        let r = github::latest(&*self.runner, &repo).map_err(|e| match e {
+            Error::Failed(m) if m.contains("404") => {
+                Error::Failed("That project has no releases to install.".into())
+            }
+            e => e,
+        })?;
+        let f = assets::pick(&r.files, assets::Os::here(), assets::Arch::here(), None);
+        let fits = f.is_some_and(|f| {
+            if cfg!(windows) {
+                [".exe", ".msi"].iter().any(|e| f.name.to_lowercase().ends_with(e))
+            } else {
+                f.name.to_lowercase().ends_with(".appimage")
+            }
+        });
+        Ok(
+            json!({ "repo": repo, "name": repo.split('/').nth(1), "version": r.version, "files": r.files.len(), "file": f.filter(|_| fits) }),
+        )
+    }
+
+    /// Someone's list of apps, from a web address.
+    fn catalog(&self, url: &str) -> Result<Value, Error> {
+        if !url.starts_with("https://") {
+            return Err(Error::Failed("The link has to start with https://".into()));
+        }
+        read_catalog(&self.runner.fetch(url, None)?)
+    }
+
+    // ---- changing ----
+
+    /// Small changes that need no progress bar.
+    fn quick(&self, p: &Plan) -> Result<Value, Error> {
+        self.runner.change(p, &mut |_| {}, &AtomicBool::new(false)).map(|_| Value::Null)
+    }
+
     fn plan(&self, a: &Value) -> Result<Plan, Error> {
         let id = text(a, "id").to_string();
-        let s = sources::get(text(a, "source"))
-            .ok_or_else(|| Error::Failed("There is no such source.".into()))?;
-        s.act(&match text(a, "action") {
+        source(text(a, "source"))?.act(&match text(a, "action") {
             "install" => Action::Install { id, origin: text(a, "origin").into() },
             "update" => Action::Update { id },
             "update-all" => Action::UpdateAll,
@@ -134,66 +456,195 @@ impl App {
         })
     }
 
-    /// The Fluid apps with what is installed, what is new, and the file that fits this device.
-    fn fluid(&self, check: bool) -> Value {
-        let here = fluid::entries(&self.entry_dirs);
-        let latest: Vec<Option<Result<fluid::Release, Error>>> = if !check {
-            fluid::APPS.iter().map(|_| None).collect()
-        } else {
-            std::thread::scope(|t| {
-                let h: Vec<_> = fluid::APPS
-                    .iter()
-                    .map(|a| {
-                        t.spawn(move || {
-                            self.runner.read(&fluid::latest(a), WAIT).and_then(|o| fluid::read_release(&o))
-                        })
-                    })
-                    .collect();
-                h.into_iter()
-                    .map(|h| {
-                        Some(h.join().unwrap_or(Err(Error::Failed("The check stopped unexpectedly.".into()))))
-                    })
-                    .collect()
-            })
-        };
-        let l = fluid::APPS.iter().zip(latest).map(|(a, r)| {
-            let e = here.iter().find(|e| e.app == a.id);
-            let (new, file, why) = match r {
-                Some(Ok(r)) => (r.version.clone(), assets::pick(&r.files, assets::Os::here(), assets::Arch::here(), None).cloned(), None),
-                Some(Err(e)) => (String::new(), None, Some(e.to_string())),
-                None => (String::new(), None, None),
-            };
-            let mut old = e.map(|e| e.version.clone()).unwrap_or_default();
-            let mut update = !old.is_empty() && !new.is_empty() && version::newer(&new, &old);
-            // Many launcher entries don't say their version. An AppImage exactly as big as the
-            // newest one is the newest one; any other size means an update is waiting.
-            if let (true, Some(have), Some(f)) = (old.is_empty(), e.and_then(fluid::Entry::appimage_size), &file) {
-                if have == f.size {
-                    old = new.clone();
-                } else {
-                    update = f.name.to_lowercase().ends_with(".appimage");
-                }
+    /// Makes one change: {job, source, action, id, origin, purge, name}. `tell` hears about every step.
+    pub fn job(&self, a: &Value, tell: &mut dyn FnMut(Progress)) -> Result<Value, Error> {
+        let (job, src, id) =
+            (text(a, "job").to_string(), text(a, "source").to_string(), text(a, "id").to_string());
+        let stop = Arc::new(AtomicBool::new(false));
+        self.stops.lock().unwrap().insert(job.clone(), stop.clone());
+        let lane = if src == "fluid" || src == "link" { format!("{src}:{id}") } else { src.clone() };
+        let lane = self.busy.lock().unwrap().entry(lane).or_default().clone();
+        let r = {
+            let _mine = lane.lock().unwrap_or_else(|e| e.into_inner());
+            if stop.load(Ordering::Relaxed) {
+                Err(Error::Stopped)
+            } else if src == "fluid" || src == "link" {
+                self.release(a, tell, &stop)
+            } else {
+                self.plan(a).and_then(|p| self.runner.change(&p, tell, &stop)).map(|_| Value::Null)
             }
-            json!({ "app": fluid::package(a, &old, &new), "installed": e.is_some(), "update": update, "file": file, "problem": why })
-        });
-        json!(l.collect::<Vec<_>>())
+        };
+        self.stops.lock().unwrap().remove(&job);
+        if r.is_ok() {
+            let what = match text(a, "action") {
+                "install" => "Installed",
+                "remove" => "Removed",
+                _ => "Updated",
+            };
+            let name = Some(text(a, "name")).filter(|n| !n.is_empty()).unwrap_or(&id);
+            self.store.note(what, &src, &id, name);
+        }
+        r
     }
 
-    fn open(&self, id: &str) -> Result<Value, Error> {
-        let e = fluid::entries(&self.entry_dirs)
-            .into_iter()
-            .find(|e| e.app == id)
-            .ok_or_else(|| Error::Missing(id.into()))?;
-        let mut child = std::process::Command::new(&e.exec[0])
-            .args(&e.exec[1..])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|x| Error::Failed(x.to_string()))?;
-        std::thread::spawn(move || child.wait());
-        Ok(json!({ "ok": true }))
+    /// Installs, updates or removes an app that comes straight from its releases.
+    fn release(&self, a: &Value, tell: &mut dyn FnMut(Progress), stop: &AtomicBool) -> Result<Value, Error> {
+        let (src, id) = (text(a, "source"), text(a, "id"));
+        let menu = Menu::read(&self.dirs);
+        let (app, repo) = match src {
+            "fluid" => {
+                let f = fluid::get(id).ok_or_else(|| Error::BadId(id.into()))?;
+                (Some(f), f.repo.to_string())
+            }
+            _ => (None, github::repo(id).ok_or_else(|| Error::BadId(id.into()))?),
+        };
+        let entry = match app {
+            Some(f) => fluid::here(f, &menu).and_then(|h| h.entry),
+            None => menu.entries.iter().find(|e| e.repo == repo).cloned(),
+        };
+        if text(a, "action") == "remove" {
+            if cfg!(windows) {
+                let name = app.map_or(text(a, "name"), |f| f.name).to_lowercase();
+                let u = fluid::installed_windows()
+                    .into_iter()
+                    .find(|w| w.0.to_lowercase().starts_with(&name))
+                    .map(|w| w.2)
+                    .filter(|u| !u.is_empty());
+                uninstall_windows(&u.ok_or_else(|| Error::Missing(id.into()))?)?;
+            } else {
+                github::remove(&*self.runner, &entry.ok_or_else(|| Error::Missing(id.into()))?)?;
+            }
+            if src == "link" {
+                let _ = self
+                    .store
+                    .change("links", |l| l.as_array_mut().map(|l| l.retain(|x| x["repo"] != repo.as_str())));
+            }
+            return Ok(Value::Null);
+        }
+        if entry.is_some() && entry.as_ref().and_then(github::appimage).is_none() {
+            return Err(Error::Failed(
+                "This copy came from a package, so it updates itself or through your system.".into(),
+            ));
+        }
+        let name =
+            app.map_or_else(|| repo.split('/').nth(1).unwrap_or(&repo).to_string(), |f| f.name.to_string());
+        let slug: String = app.map_or_else(|| repo.to_lowercase().replace('/', "-"), |f| f.id.into());
+        let icon = text(a, "icon");
+        let v = github::install(
+            &*self.runner,
+            &github::Install {
+                id: &slug,
+                name: &name,
+                summary: app.map_or("", |f| f.summary),
+                repo: &repo,
+                key: app.and_then(|f| f.key),
+                replace: entry.as_ref().and_then(github::appimage),
+                icon: Some(icon)
+                    .filter(|i| i.starts_with("<svg") && i.len() < 200_000 && !i.contains("<script")),
+            },
+            tell,
+            stop,
+        )?;
+        if src == "link" {
+            let _ = self.store.change("links", |l| {
+                if let Some(l) = l.as_array_mut() {
+                    l.retain(|x| x["repo"] != repo.as_str());
+                    l.push(json!({ "repo": repo, "name": name }));
+                }
+            });
+        }
+        Ok(json!({ "version": v }))
     }
+
+    fn open(&self, a: &Value) -> Result<Value, Error> {
+        let (src, id, name) = (text(a, "source"), text(a, "id"), text(a, "name"));
+        if cfg!(windows) {
+            return fluid::open_windows(fluid::get(id).map_or(name, |f| f.name)).map(|_| Value::Null);
+        }
+        let menu = Menu::read(&self.dirs);
+        let e = match src {
+            "fluid" => fluid::get(id).and_then(|f| fluid::here(f, &menu)).and_then(|h| h.entry),
+            "link" => menu.entries.iter().find(|e| e.repo == id).cloned(),
+            _ => menu.entry_of(src, id, &*self.runner).cloned(),
+        };
+        let e = e.ok_or_else(|| {
+            Error::Failed(format!("{} has nothing to open.", if name.is_empty() { id } else { name }))
+        })?;
+        if e.terminal {
+            return Err(Error::Failed(format!(
+                "{} runs in a terminal. Open one and type {}.",
+                e.name, e.exec[0]
+            )));
+        }
+        desktop::start(&e.exec).map(|_| Value::Null)
+    }
+}
+
+fn uninstall_windows(cmd: &str) -> Result<(), Error> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // The command comes from Windows' own list and is already quoted the way its program wants.
+        let ok = std::process::Command::new("cmd")
+            .raw_arg(format!("/c \"{cmd}\""))
+            .creation_flags(0x0800_0000)
+            .status()
+            .map_err(|e| Error::Failed(e.to_string()))?
+            .success();
+        return if ok {
+            Ok(())
+        } else {
+            Err(Error::Failed("The uninstaller was closed or stopped before it finished.".into()))
+        };
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = cmd;
+        Err(Error::Unsupported)
+    }
+}
+
+/// A catalog file: {"name", "by", "apps": [{"source", "id", "name", …}]}.
+pub fn read_catalog(t: &str) -> Result<Value, Error> {
+    let bad = || Error::Failed("That isn't a FluidStore catalog.".into());
+    let v: Value = serde_json::from_str(t).map_err(|_| bad())?;
+    let known = |s: &str| s == "fluid" || s == "link" || sources::get(s).is_some();
+    let apps: Vec<Package> = v["apps"]
+        .as_array()
+        .ok_or_else(bad)?
+        .iter()
+        .take(2000)
+        .filter_map(|x| serde_json::from_value::<Package>(x.clone()).ok())
+        .filter(|p| known(&p.source) && crate::source::check_id(&p.id).is_ok())
+        .map(|p| Package {
+            version: String::new(),
+            new_version: String::new(),
+            opens: false,
+            held: false,
+            icon: if p.icon.starts_with("https://dl.flathub.org/") { p.icon } else { String::new() },
+            ..p
+        })
+        .collect();
+    let cut = |k: &str| text(&v, k).chars().take(80).collect::<String>();
+    if apps.is_empty() || cut("name").trim().is_empty() {
+        return Err(bad());
+    }
+    Ok(json!({ "name": cut("name"), "by": cut("by"), "apps": apps }))
+}
+
+/// What a source mostly holds, when it doesn't say more about a package.
+fn what(source: &str) -> &'static str {
+    match source {
+        "flatpak" | "snap" | "winget" | "choco" | "scoop" => "app",
+        "cargo" | "npm" | "pipx" | "brew" => "cli",
+        "docker" => "container",
+        "fwupd" => "firmware",
+        _ => "package",
+    }
+}
+
+fn source(id: &str) -> Result<&'static dyn Source, Error> {
+    sources::get(id).ok_or_else(|| Error::Failed("There is no such source.".into()))
 }
 
 fn text<'a>(a: &'a Value, k: &str) -> &'a str {
@@ -203,28 +654,43 @@ fn text<'a>(a: &'a Value, k: &str) -> &'a str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
+    use crate::run::Tell;
+    use std::path::Path;
 
-    /// Answers from a list and remembers changes, without starting anything.
-    struct Fake(Vec<(&'static str, Result<&'static str, Error>)>, Arc<Mutex<Vec<Plan>>>);
+    type Answers = Vec<(&'static str, Result<&'static str, Error>)>;
+    /// Answers from a list and remembers changes, without starting anything or going online.
+    struct Fake(Answers, Arc<Mutex<Vec<Plan>>>);
+    impl Fake {
+        fn find(&self, line: &str) -> Result<String, Error> {
+            let hit = self.0.iter().filter(|x| line.starts_with(x.0)).max_by_key(|x| x.0.len());
+            hit.map(|x| x.1.clone().map(String::from)).unwrap_or(Err(Error::Offline))
+        }
+    }
     impl Runner for Fake {
         fn has(&self, p: &str) -> bool {
             self.0.iter().any(|x| x.0.split(' ').next() == Some(p))
         }
         fn read(&self, p: &Plan, _: Duration) -> Result<String, Error> {
-            let line = format!("{} {}", p.program, p.args.join(" "));
-            let hit = self.0.iter().filter(|x| line.starts_with(x.0)).max_by_key(|x| x.0.len());
-            hit.map(|x| x.1.clone().map(String::from))
-                .unwrap_or_else(|| Err(Error::Failed(format!("no answer for {line}"))))
+            self.find(&format!("{} {}", p.program, p.args.join(" ")))
         }
-        fn change(&self, p: &Plan) -> Result<(), Error> {
+        fn change(&self, p: &Plan, tell: Tell, _: &AtomicBool) -> Result<(), Error> {
+            tell(Progress { percent: Some(50), step: "Working".into() });
             self.1.lock().unwrap().push(p.clone());
             Ok(())
         }
+        fn fetch(&self, url: &str, _: Option<&str>) -> Result<String, Error> {
+            self.find(url)
+        }
+        fn download(&self, url: &str, to: &Path, _: Tell, _: &AtomicBool) -> Result<String, Error> {
+            let t = self.find(url)?;
+            std::fs::write(to, &t).unwrap();
+            use sha2::Digest;
+            Ok(sha2::Sha256::digest(t).iter().map(|b| format!("{b:02x}")).collect())
+        }
     }
-    fn app(l: Vec<(&'static str, Result<&'static str, Error>)>) -> (App, Arc<Mutex<Vec<Plan>>>) {
+    fn app(l: Answers) -> (App, Arc<Mutex<Vec<Plan>>>) {
         let log = Arc::new(Mutex::new(vec![]));
-        (App::new(Box::new(Fake(l, log.clone())), vec![]), log)
+        (App::with(Box::new(Fake(l, log.clone())), vec![], None), log)
     }
 
     #[test]
@@ -232,10 +698,10 @@ mod tests {
         let (a, _) = app(vec![
             ("flatpak search", Ok("org.example.Pigment\tPigment\t4.3\tflathub\tPaint\n")),
             ("snap find", Ok("Name     Version  Publisher  Notes  Summary\npigment  4.2      atelier    -      Paint\n")),
-            ("cargo search", Err(Error::Failed("offline".into()))),
+            ("cargo search", Err(Error::Failed("no index".into()))),
         ]);
         let v = a.call("search", &json!({ "q": "pigment" })).unwrap();
-        assert_eq!(v["results"].as_array().unwrap().len(), 1);
+        assert_eq!(v["results"].as_array().unwrap().len(), 1, "{v}");
         assert_eq!(v["results"][0]["from"].as_array().unwrap().len(), 2);
         assert_eq!(v["problems"][0]["source"], "cargo");
         let v = a.call("search", &json!({ "q": "pigment", "only": ["snap"] })).unwrap();
@@ -245,13 +711,45 @@ mod tests {
         );
     }
 
+    #[cfg(not(windows))]
     #[test]
-    fn updates_say_what_you_have_now() {
+    fn the_catalog_gives_packages_their_icon_and_type() {
         let (a, _) = app(vec![
-            ("flatpak remote-ls", Ok("org.example.Pigment\tPigment\t4.3\tflathub\n")),
+            (
+                "https://flathub.org/api/v2/search",
+                Ok(
+                    r#"{"hits":[{"app_id":"org.example.Pigment","name":"Pigment","summary":"Paint","type":"desktop-application","icon":"https://dl.flathub.org/p.png"}]}"#,
+                ),
+            ),
+            ("apt-get", Ok("")),
+            ("apt-cache search", Ok("pigment - paint things\nlibpig - a library\n")),
+            ("npm search", Ok(r#"[{"name":"pigment","version":"9","description":"not it"}]"#)),
+        ]);
+        let v = a.call("search", &json!({ "q": "pigment" })).unwrap();
+        let r = v["results"].as_array().unwrap();
+        let apt = r.iter().find(|x| x["from"][0]["source"] == "apt" && x["name"] == "Pigment").unwrap();
+        assert_eq!(
+            (apt["type"].as_str(), apt["icon"].as_str()),
+            (Some("app"), Some("https://dl.flathub.org/p.png"))
+        );
+        // Without Flatpak on the device, the catalog only describes; it isn't offered as a source.
+        assert_eq!(apt["from"].as_array().unwrap().len(), 1);
+        let npm = r.iter().find(|x| x["from"][0]["source"] == "npm").unwrap();
+        assert_eq!((npm["type"].as_str(), npm["icon"].as_str()), (Some("cli"), Some("")));
+    }
+
+    #[test]
+    fn updates_say_what_you_have_now_and_skip_held_ones() {
+        let (a, _) = app(vec![
+            (
+                "flatpak remote-ls",
+                Ok("org.example.Pigment\tPigment\t4.3\tflathub\norg.example.Held\tHeld\t2\tflathub\n"),
+            ),
             ("flatpak list", Ok("org.example.Pigment\tPigment\t4.2\tflathub\n")),
+            ("flatpak mask", Ok("Masked patterns:\n  org.example.Held\n")),
         ]);
         let v = a.call("updates", &json!({})).unwrap();
+        assert_eq!(v["packages"].as_array().unwrap().len(), 1);
         assert_eq!(
             (v["packages"][0]["version"].as_str(), v["packages"][0]["new_version"].as_str()),
             (Some("4.2"), Some("4.3"))
@@ -259,69 +757,84 @@ mod tests {
     }
 
     #[test]
-    fn plan_shows_and_run_does() {
+    fn plan_shows_and_job_does() {
         let (a, log) = app(vec![("snap", Ok(""))]);
-        let args = json!({ "source": "snap", "action": "install", "id": "pigment" });
+        let args =
+            json!({ "job": "1", "source": "snap", "action": "install", "id": "pigment", "name": "Pigment" });
         assert_eq!(a.call("plan", &args).unwrap()["args"], json!(["install", "pigment"]));
         assert!(log.lock().unwrap().is_empty());
-        a.call("run", &args).unwrap();
-        assert_eq!(log.lock().unwrap().len(), 1);
+        let mut seen = vec![];
+        a.job(&args, &mut |p| seen.push(p)).unwrap();
+        assert_eq!((log.lock().unwrap().len(), seen[0].percent), (1, Some(50)));
+        assert_eq!(a.call("load", &json!({})).unwrap()["history"][0]["name"], "Pigment");
         for bad in [
             json!({ "source": "snap", "action": "install", "id": "--dangerous" }),
             json!({ "source": "nope", "action": "install", "id": "x" }),
             json!({ "source": "snap", "action": "explode", "id": "x" }),
         ] {
-            assert!(a.call("run", &bad).is_err());
+            assert!(a.job(&bad, &mut |_| {}).is_err());
         }
         assert_eq!(log.lock().unwrap().len(), 1);
     }
 
     #[test]
-    #[cfg(target_os = "linux")]
-    fn fluid_apps_know_their_updates() {
-        let dir = std::env::temp_dir().join(format!("fluidstore-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("a.desktop"),
-            "[Desktop Entry]\nName=FluidMusic\nExec=/x\nX-AppImage-Version=0.26.0\n",
-        )
-        .unwrap();
-        std::fs::write(dir.join("b.desktop"), "[Desktop Entry]\nName=FluidLink\nExec=/x\n").unwrap();
-        let f = Fake(
-            vec![(
-                "curl",
-                Ok(
-                    r#"{"tag_name":"v0.27.0","assets":[{"name":"App-Linux-x86_64.AppImage","browser_download_url":"u","size":8},{"name":"App-Linux-aarch64.AppImage","browser_download_url":"u","size":8}]}"#,
-                ),
-            )],
-            Default::default(),
-        );
-        let (img, same) = (dir.join("old.AppImage"), dir.join("same.AppImage"));
-        std::fs::write(&img, "1234").unwrap();
-        std::fs::write(&same, "12345678").unwrap();
-        for (n, p) in [("FluidGallery", &img), ("FluidFiles", &same)] {
-            std::fs::write(
-                dir.join(format!("{n}.desktop")),
-                format!("[Desktop Entry]\nName={n}\nExec={}\n", p.display()),
-            )
-            .unwrap();
+    fn reads_shared_catalogs_carefully() {
+        let v = read_catalog(r#"{"name":"Class","by":"Sam","apps":[{"source":"snap","id":"pigment","name":"P","icon":"https://evil.example/x"},{"source":"snap","id":"--x","name":"bad"},{"source":"what","id":"x","name":"bad"}]}"#).unwrap();
+        assert_eq!((v["apps"].as_array().unwrap().len(), v["apps"][0]["icon"].is_null()), (1, true));
+        for bad in ["", "[]", r#"{"name":"x","apps":[]}"#, "<html>"] {
+            assert!(read_catalog(bad).is_err());
         }
-        let v = App::new(Box::new(f), vec![dir.clone()]).call("fluid", &json!({})).unwrap();
-        std::fs::remove_dir_all(dir).unwrap();
-        let get = |id: &str| v.as_array().unwrap().iter().find(|x| x["app"]["id"] == id).unwrap().clone();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn installs_updates_and_checks_a_release() {
+        // Every path lives in a folder of its own, given to the engine through the environment.
+        let t = std::env::temp_dir().join(format!("fs-app-{}", std::process::id()));
+        std::fs::create_dir_all(t.join("home")).unwrap();
+        std::env::set_var("HOME", t.join("home"));
+        std::env::set_var("XDG_DATA_HOME", t.join("data"));
+        let ok = "3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7"; // "data"
+        let rel = |v: &str, h: &str| -> &'static str {
+            format!(r#"{{"tag_name":"v{v}","assets":[{{"name":"Lantern-x86_64.AppImage","browser_download_url":"https://x/{v}","size":4,"digest":"sha256:{h}"}},{{"name":"Lantern-aarch64.AppImage","browser_download_url":"https://x/{v}","size":4,"digest":"sha256:{h}"}}]}}"#).leak()
+        };
+        let mk = |v: &str, h: &str| {
+            App::with(
+                Box::new(Fake(
+                    vec![
+                        ("https://api.github.com/repos/someone/lantern/", Ok(rel(v, h))),
+                        ("https://x/", Ok("data")),
+                    ],
+                    Default::default(),
+                )),
+                vec![t.join("data")],
+                None,
+            )
+        };
+        let args = json!({ "source": "link", "action": "install", "id": "someone/lantern" });
+        let bad = mk("1.0", "00").job(&args, &mut |_| {});
+        assert!(matches!(bad, Err(Error::Failed(m)) if m.contains("thrown away")));
+        let a = mk("1.0", ok);
+        assert_eq!(a.job(&args, &mut |_| {}).unwrap()["version"], "1.0");
+        let file = t.join("home/Applications/someone-lantern.appimage");
+        assert!(file.is_file());
         assert_eq!(
-            (get("fluidmusic")["installed"].clone(), get("fluidmusic")["update"].clone()),
-            (json!(true), json!(true))
+            std::fs::read_dir(t.join("home/Applications")).unwrap().count(),
+            1,
+            "nothing half done is left"
         );
-        assert_eq!(
-            (get("fluidlink")["installed"].clone(), get("fluidlink")["update"].clone()),
-            (json!(true), json!(false))
+        assert_eq!(a.call("installed", &json!({})).unwrap()["packages"][0]["version"], "1.0");
+        let b = mk("1.1", ok);
+        assert_eq!(b.call("updates", &json!({})).unwrap()["packages"][0]["new_version"], "1.1");
+        b.job(&json!({ "source": "link", "action": "update", "id": "someone/lantern" }), &mut |_| {})
+            .unwrap();
+        assert!(b.call("updates", &json!({})).unwrap()["packages"].as_array().unwrap().is_empty());
+        b.job(&json!({ "source": "link", "action": "remove", "id": "someone/lantern" }), &mut |_| {})
+            .unwrap();
+        assert!(
+            !file.exists()
+                && b.call("installed", &json!({})).unwrap()["packages"].as_array().unwrap().is_empty()
         );
-        assert_eq!(get("fluidcamera")["installed"], json!(false));
-        assert_eq!(get("fluidgallery")["update"], json!(true));
-        assert_eq!(
-            (get("fluidfiles")["update"].clone(), get("fluidfiles")["app"]["version"].clone()),
-            (json!(false), json!("0.27.0"))
-        );
+        std::fs::remove_dir_all(t).unwrap();
     }
 }

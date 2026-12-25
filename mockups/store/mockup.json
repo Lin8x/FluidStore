@@ -2,11 +2,14 @@
   "name": "store",
   "title": "FluidStore: whole app (Today, Apps, Games, app pages, updates, manage, sources, Fluid apps launcher, settings) and app icon concepts",
   "artifact": "https://claude.ai/artifact/Qzxg1xxWMjNGYnaxdRe7zK",
-  "status": "draft",
-  "approved_on": null,
-  "approved_version": null,
-  "approved_commit": null,
-  "stands_for": [],
+  "status": "approved",
+  "approved_on": "2026-12-25",
+  "approved_version": "0.1.0",
+  "approved_commit": "c2f9637",
+  "stands_for": [
+    "web/app/*.js",
+    "web/app/*.css"
+  ],
   "superseded_by": null,
   "notes": [
     "Draft 1, 2026-12-25. App Store style layout with original art: Today cards, app pages, a Get button that becomes a progress ring, then Open.",
@@ -14,6 +17,12 @@
     "Manage covers source, version, channel, hold, permissions, launch options, storage, files and history.",
     "Twelve icon concepts in icons.js, grouped, with a color for each. None chosen yet.",
     "No macOS or iOS for now (Dan, 2026-12-25).",
-    "Round 2, 2026-12-25, after Dan's review: everything smaller; search and lists filter by type (apps, games, add-ons, command line, self-hosted, web apps, system parts) and group by it; drawn icons for the sample apps (art.js) and one icon per source; icon picker reorganized; new pages Plugins, Your catalogs, Add your own and What works where."
-  ]
+    "Round 2, 2026-12-25, after Dan's review: everything smaller; search and lists filter by type (apps, games, add-ons, command line, self-hosted, web apps, system parts) and group by it; drawn icons for the sample apps (art.js) and one icon per source; icon picker reorganized; new pages Plugins, Your catalogs, Add your own and What works where.",
+    "Approved by Dan 2026-12-25 (\"looks good release please\") after being asked about the layout and the icon with Full bag recommended, so the icon is Full bag."
+  ],
+  "icon": {
+    "chosen": "bag",
+    "name": "Full bag",
+    "source": "design/icons/"
+  }
 }
