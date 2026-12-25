@@ -18,10 +18,10 @@ systemd-sysupdate images, and GNOME web apps.
 | AppImageHub | Linux | Single-file apps that run without installing. | Planned |
 | Portable Linux Apps | Linux | The AM database: AppImages and portable builds, updated from their makers. | Planned |
 | Soar packages | Linux | Static, portable binaries and AppImages from pkgforge. | Planned |
-| WinGet | Windows | Microsoft's package manager and its community list. | Works in the engine, tested on made-up output only, not on the real tool yet |
+| WinGet | Windows | Microsoft's package manager and its community list. | Works in the engine, tested on a Windows machine in CI (reading only) |
 | Microsoft Store | Windows | Free Store apps install here. Paid ones open in the Store. | Planned |
 | Scoop | Windows | Portable apps and tools, no administrator needed. Add any bucket. | Works in the engine, tested on made-up output only, not on the real tool yet |
-| Chocolatey | Windows | Community packages, or your own feed. | Works in the engine, tested on made-up output only, not on the real tool yet |
+| Chocolatey | Windows | Community packages, or your own feed. | Works in the engine, tested on a Windows machine in CI (reading only) |
 | F-Droid | Android | The free and open source Android catalog, built from source. | Planned |
 | IzzyOnDroid | Android | More open source Android apps, straight from their makers. | Planned |
 | Other F-Droid repositories | Android | Guardian Project, microG, or any repository address or QR code. | Planned |
