@@ -1,0 +1,132 @@
+# Sources
+
+Every place FluidStore will get apps from. **Nothing here is in a released build yet**: the status column
+says what the engine in `crates/core` can already do.
+
+Everything KDE Discover and GNOME Software can use is on this list: PackageKit distributions (through
+their own package managers), Flatpak, Snap, fwupd, KDE Store (KNewStuff), rpm-ostree, SteamOS and
+systemd-sysupdate images, and GNOME web apps.
+
+## App stores
+
+| Source | Platforms | What it covers | Status |
+|---|---|---|---|
+| Fluid apps | Linux, Windows, Android, Server | Lin8x's own apps, straight from their signed releases. | Planned |
+| Flathub | Linux | The main home for Flatpak apps. Sandboxed, and the same on every distribution. | Planned |
+| Other Flatpak remotes | Linux | Flathub beta, Fedora, elementary AppCenter, GNOME Nightly, KDE Nightly, or any remote you add. | Planned |
+| Snap Store | Linux | Canonical's store. Pick a channel, hold updates or go back a revision. | Planned |
+| AppImageHub | Linux | Single-file apps that run without installing. | Planned |
+| Portable Linux Apps | Linux | The AM database: AppImages and portable builds, updated from their makers. | Planned |
+| Soar packages | Linux | Static, portable binaries and AppImages from pkgforge. | Planned |
+| WinGet | Windows | Microsoft's package manager and its community list. | Planned |
+| Microsoft Store | Windows | Free Store apps install here. Paid ones open in the Store. | Planned |
+| Scoop | Windows | Portable apps and tools, no administrator needed. Add any bucket. | Planned |
+| Chocolatey | Windows | Community packages, or your own feed. | Planned |
+| F-Droid | Android | The free and open source Android catalog, built from source. | Planned |
+| IzzyOnDroid | Android | More open source Android apps, straight from their makers. | Planned |
+| Other F-Droid repositories | Android | Guardian Project, microG, or any repository address or QR code. | Planned |
+| Google Play | Android | Opens the app's page in Google Play. Play doesn't let other stores install from it. | Planned, opens there only |
+| Accrescent | Android | Opens in Accrescent, a small privacy-focused store. | Planned, opens there only |
+
+## System packages
+
+| Source | Platforms | What it covers | Status |
+|---|---|---|---|
+| APT | Linux | Debian, Ubuntu and Mint packages, plus PPAs and any other repository. | Planned |
+| DNF | Linux | Fedora and RHEL packages, plus RPM Fusion and COPR. | Planned |
+| Zypper | Linux | openSUSE packages, plus the Open Build Service. | Planned |
+| Pacman | Linux | Arch, Manjaro and EndeavourOS packages. | Planned |
+| AUR | Linux | Community build recipes for Arch. The recipe is shown before it runs. | Planned |
+| Alpine APK | Linux | Alpine and postmarketOS packages. | Planned |
+| XBPS | Linux | Void Linux packages. | Planned |
+| Portage | Linux | Gentoo ebuilds, with USE flags you can edit. | Planned |
+| eopkg | Linux | Solus packages. | Planned |
+| Nix | Linux | nixpkgs and flakes, per user or for the whole system. | Planned |
+| Guix | Linux | Guix packages and channels. | Planned |
+| Image updates | Linux | rpm-ostree, bootc, systemd-sysupdate and SteamOS system images, with rollback. | Planned |
+| Homebrew | Linux | Formulae and taps on Linux. | Planned |
+| Pacstall and deb-get | Linux | Community recipes for apps that ship their own .deb. | Planned |
+| Distrobox | Linux | Apps from another distribution, in a container, in your launcher. | Planned |
+| Windows' own list | Windows | Apps you installed by hand. FluidStore matches them to a source so they get updates. | Planned |
+| Windows Update | Windows | Windows and driver updates, beside everything else. | Planned |
+| WSL distributions | Windows | Add a Linux distribution and manage its packages from here too. | Planned |
+
+## Desktop add-ons
+
+| Source | Platforms | What it covers | Status |
+|---|---|---|---|
+| KDE Store | Linux | Plasma widgets, themes, window rules, wallpapers, icons and cursors. | Planned |
+| GNOME extensions | Linux | Shell extensions, with their settings and on/off switch. | Planned |
+| Cinnamon Spices | Linux | Applets, desklets, extensions and themes for Cinnamon. | Planned |
+| Pling and Xfce, Budgie looks | Linux | Themes, icons and wallpapers for other desktops. | Planned |
+| Open fonts | Linux, Windows | Google Fonts, Fontsource and Nerd Fonts, installed for every app. | Planned |
+
+## Firmware and drivers
+
+| Source | Platforms | What it covers | Status |
+|---|---|---|---|
+| LVFS firmware | Linux | Firmware for your computer, dock, SSD, keyboard and more, through fwupd. | Planned |
+| Drivers | Linux, Windows | Graphics, Wi-Fi and printer drivers your computer can use. | Planned |
+
+## Developer tools
+
+| Source | Platforms | What it covers | Status |
+|---|---|---|---|
+| Cargo | Linux, Windows | Rust command-line tools from crates.io. | Planned |
+| npm, pnpm and Bun | Linux, Windows | Global command-line tools from the npm registry. | Planned |
+| pipx and uv | Linux, Windows | Python apps from PyPI, each in its own environment. | Planned |
+| Go | Linux, Windows | Command-line tools installed with go install. | Planned |
+| RubyGems | Linux, Windows | Ruby command-line tools. | Planned |
+| Composer | Linux, Windows | Global PHP tools from Packagist. | Planned |
+| .NET tools | Linux, Windows | Global tools from NuGet. | Planned |
+| PowerShell Gallery | Windows | PowerShell modules and scripts. | Planned |
+| Conda | Linux, Windows | conda-forge and other channels. | Planned |
+| vcpkg | Linux, Windows | C and C++ libraries. | Planned |
+| mise, asdf and SDKMAN | Linux, Windows | Versions of Node, Python, Java and other runtimes. | Planned |
+
+## Releases and links
+
+| Source | Platforms | What it covers | Status |
+|---|---|---|---|
+| GitHub releases | Linux, Windows, Android | Paste any repository. FluidStore picks the right file for this device and keeps it updated. | Planned |
+| GitLab releases | Linux, Windows, Android | The same for GitLab, gitlab.com or your own. | Planned |
+| Codeberg and Forgejo | Linux, Windows, Android | The same for Codeberg, Forgejo and Gitea servers. | Planned |
+| Direct links | Linux, Windows, Android | Any page or link with a download on it. FluidStore watches it for new versions. | Planned |
+
+## Game libraries
+
+| Source | Platforms | What it covers | Status |
+|---|---|---|---|
+| Steam | Linux, Windows | Shows your installed Steam games in the launcher. Buying and updating stay in Steam. | Planned, opens there only |
+| itch.io | Linux, Windows, Android | Your library from the itch app, plus links to free games. | Planned, opens there only |
+| Heroic and Lutris | Linux, Windows | Games from GOG, Epic and others that you already have set up there. | Planned, opens there only |
+
+## Web apps
+
+| Source | Platforms | What it covers | Status |
+|---|---|---|---|
+| Web apps | Linux, Windows, Android | Turn any website into an app with its own window and icon. | Planned |
+
+## Containers and servers
+
+| Source | Platforms | What it covers | Status |
+|---|---|---|---|
+| Docker Hub | Linux, Server | Containers to run on this computer or your server. | Planned |
+| GHCR and Quay | Linux, Server | Images from GitHub, Red Hat Quay or your own registry. | Planned |
+| Self-hosting catalogs | Linux, Server | Ready-made app templates for CasaOS, Portainer, Unraid and TrueNAS. | Planned |
+
+## Your own
+
+| Source | Platforms | What it covers | Status |
+|---|---|---|---|
+| Files on this device | Linux, Windows, Android | Open a .deb, .rpm, .flatpakref, .AppImage, .snap, .apk, .xapk, .msi, .exe or .zip and it installs from here. | Planned |
+| Your own catalog | Linux, Windows, Android, Server | Point FluidStore at any JSON feed or web API and match its fields. | Planned |
+| Plugins | Linux, Windows, Android, Server | Community sources that run in a sandbox and ask before they do anything. | Planned |
+
+## What can't be done
+
+* **Google Play** doesn't let other stores install from it, so FluidStore opens the app's Play page.
+* **Paid Microsoft Store apps, Steam, GOG and Epic** keep buying and updating in their own apps.
+  FluidStore shows and launches what you have.
+* **Android** asks you to confirm installs unless Shizuku is set up.
+* **macOS and iOS** aren't planned for now.

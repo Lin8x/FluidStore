@@ -1,0 +1,10 @@
+/target
+node_modules/
+/dist/
+*.keystore
+*.jks
+*.p12
+*.key
+*.pem
+.env
+.DS_Store
