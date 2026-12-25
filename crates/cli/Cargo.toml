@@ -1,0 +1,16 @@
+[package]
+name = "fluidstore-cli"
+description = "Command-line access to every source FluidStore knows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[[bin]]
+name = "fluidstore"
+path = "src/main.rs"
+
+[dependencies]
+fluidstore-core.workspace = true
+serde_json.workspace = true

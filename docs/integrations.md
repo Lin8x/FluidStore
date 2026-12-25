@@ -11,17 +11,17 @@ systemd-sysupdate images, and GNOME web apps.
 
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
-| Fluid apps | Linux, Windows, Android, Server | Lin8x's own apps, straight from their signed releases. | Planned |
-| Flathub | Linux | The main home for Flatpak apps. Sandboxed, and the same on every distribution. | Planned |
-| Other Flatpak remotes | Linux | Flathub beta, Fedora, elementary AppCenter, GNOME Nightly, KDE Nightly, or any remote you add. | Planned |
-| Snap Store | Linux | Canonical's store. Pick a channel, hold updates or go back a revision. | Planned |
+| Fluid apps | Linux, Windows, Android, Server | Lin8x's own apps, straight from their signed releases. | Finds, opens and checks for updates. Installing is next |
+| Flathub | Linux | The main home for Flatpak apps. Sandboxed, and the same on every distribution. | Works in the engine, tested on a computer (reading only) |
+| Other Flatpak remotes | Linux | Flathub beta, Fedora, elementary AppCenter, GNOME Nightly, KDE Nightly, or any remote you add. | Works in the engine, tested on a computer (reading only) |
+| Snap Store | Linux | Canonical's store. Pick a channel, hold updates or go back a revision. | Works in the engine, tested on a computer (reading only) |
 | AppImageHub | Linux | Single-file apps that run without installing. | Planned |
 | Portable Linux Apps | Linux | The AM database: AppImages and portable builds, updated from their makers. | Planned |
 | Soar packages | Linux | Static, portable binaries and AppImages from pkgforge. | Planned |
-| WinGet | Windows | Microsoft's package manager and its community list. | Planned |
+| WinGet | Windows | Microsoft's package manager and its community list. | Works in the engine, tested on recorded output only |
 | Microsoft Store | Windows | Free Store apps install here. Paid ones open in the Store. | Planned |
-| Scoop | Windows | Portable apps and tools, no administrator needed. Add any bucket. | Planned |
-| Chocolatey | Windows | Community packages, or your own feed. | Planned |
+| Scoop | Windows | Portable apps and tools, no administrator needed. Add any bucket. | Works in the engine, tested on recorded output only |
+| Chocolatey | Windows | Community packages, or your own feed. | Works in the engine, tested on recorded output only |
 | F-Droid | Android | The free and open source Android catalog, built from source. | Planned |
 | IzzyOnDroid | Android | More open source Android apps, straight from their makers. | Planned |
 | Other F-Droid repositories | Android | Guardian Project, microG, or any repository address or QR code. | Planned |
@@ -32,19 +32,19 @@ systemd-sysupdate images, and GNOME web apps.
 
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
-| APT | Linux | Debian, Ubuntu and Mint packages, plus PPAs and any other repository. | Planned |
-| DNF | Linux | Fedora and RHEL packages, plus RPM Fusion and COPR. | Planned |
-| Zypper | Linux | openSUSE packages, plus the Open Build Service. | Planned |
-| Pacman | Linux | Arch, Manjaro and EndeavourOS packages. | Planned |
+| APT | Linux | Debian, Ubuntu and Mint packages, plus PPAs and any other repository. | Works in the engine, tested on a computer (reading only) |
+| DNF | Linux | Fedora and RHEL packages, plus RPM Fusion and COPR. | Works in the engine, tested on recorded output only |
+| Zypper | Linux | openSUSE packages, plus the Open Build Service. | Works in the engine, tested on recorded output only |
+| Pacman | Linux | Arch, Manjaro and EndeavourOS packages. | Works in the engine, tested on recorded output only |
 | AUR | Linux | Community build recipes for Arch. The recipe is shown before it runs. | Planned |
-| Alpine APK | Linux | Alpine and postmarketOS packages. | Planned |
+| Alpine APK | Linux | Alpine and postmarketOS packages. | Works in the engine, tested on recorded output only |
 | XBPS | Linux | Void Linux packages. | Planned |
 | Portage | Linux | Gentoo ebuilds, with USE flags you can edit. | Planned |
 | eopkg | Linux | Solus packages. | Planned |
 | Nix | Linux | nixpkgs and flakes, per user or for the whole system. | Planned |
 | Guix | Linux | Guix packages and channels. | Planned |
 | Image updates | Linux | rpm-ostree, bootc, systemd-sysupdate and SteamOS system images, with rollback. | Planned |
-| Homebrew | Linux | Formulae and taps on Linux. | Planned |
+| Homebrew | Linux | Formulae and taps on Linux. | Works in the engine, tested on recorded output only |
 | Pacstall and deb-get | Linux | Community recipes for apps that ship their own .deb. | Planned |
 | Distrobox | Linux | Apps from another distribution, in a container, in your launcher. | Planned |
 | Windows' own list | Windows | Apps you installed by hand. FluidStore matches them to a source so they get updates. | Planned |
@@ -65,16 +65,16 @@ systemd-sysupdate images, and GNOME web apps.
 
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
-| LVFS firmware | Linux | Firmware for your computer, dock, SSD, keyboard and more, through fwupd. | Planned |
+| LVFS firmware | Linux | Firmware for your computer, dock, SSD, keyboard and more, through fwupd. | Works in the engine, tested on a computer (reading only) |
 | Drivers | Linux, Windows | Graphics, Wi-Fi and printer drivers your computer can use. | Planned |
 
 ## Developer tools
 
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
-| Cargo | Linux, Windows | Rust command-line tools from crates.io. | Planned |
-| npm, pnpm and Bun | Linux, Windows | Global command-line tools from the npm registry. | Planned |
-| pipx and uv | Linux, Windows | Python apps from PyPI, each in its own environment. | Planned |
+| Cargo | Linux, Windows | Rust command-line tools from crates.io. | Works in the engine, tested on a computer (reading only). No update check yet |
+| npm, pnpm and Bun | Linux, Windows | Global command-line tools from the npm registry. | Works in the engine, tested on a computer (reading only) (npm only) |
+| pipx and uv | Linux, Windows | Python apps from PyPI, each in its own environment. | Works in the engine, tested on a computer (reading only) (pipx only, no search) |
 | Go | Linux, Windows | Command-line tools installed with go install. | Planned |
 | RubyGems | Linux, Windows | Ruby command-line tools. | Planned |
 | Composer | Linux, Windows | Global PHP tools from Packagist. | Planned |
@@ -111,7 +111,7 @@ systemd-sysupdate images, and GNOME web apps.
 
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
-| Docker Hub | Linux, Server | Containers to run on this computer or your server. | Planned |
+| Docker Hub | Linux, Server | Containers to run on this computer or your server. | Works in the engine, tested on a computer (reading only). No update check yet |
 | GHCR and Quay | Linux, Server | Images from GitHub, Red Hat Quay or your own registry. | Planned |
 | Self-hosting catalogs | Linux, Server | Ready-made app templates for CasaOS, Portainer, Unraid and TrueNAS. | Planned |
 

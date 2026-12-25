@@ -1,0 +1,26 @@
+name: CI
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - if: runner.os == 'Linux'
+        run: ./scripts/lint.sh
+      - if: runner.os == 'Windows'
+        name: Try the real tools, read-only
+        run: |
+          cargo run -q -- sources
+          cargo run -q -- updates --only winget,choco
+          cargo run -q -- search 7zip --only winget,choco
