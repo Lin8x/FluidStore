@@ -24,6 +24,7 @@ const ALLOWED: &[&str] = &[
     "pick",
     "details",
     "fluid",
+    "web",
     "link",
     "plan",
     "open",
@@ -190,6 +191,21 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    /// A command the screens use but the window refuses would only show up as an empty page.
+    #[test]
+    fn the_screens_only_use_allowed_commands() {
+        let js = concat!(
+            include_str!("../../../../web/app/core.js"),
+            include_str!("../../../../web/app/views.js"),
+            include_str!("../../../../web/app/actions.js")
+        );
+        let used: Vec<&str> = js.split("call(\"").skip(1).filter_map(|r| r.split('"').next()).collect();
+        assert!(used.len() > 20);
+        for c in used {
+            assert!(super::ALLOWED.contains(&c), "{c}");
+        }
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn only_icons_can_be_read() {
