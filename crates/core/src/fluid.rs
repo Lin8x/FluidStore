@@ -93,7 +93,7 @@ pub fn installed_windows() -> Vec<(String, String, String)> {
                 }
             }
         }
-        return out;
+        out
     }
     #[cfg(not(windows))]
     vec![]

@@ -593,11 +593,11 @@ fn uninstall_windows(cmd: &str) -> Result<(), Error> {
             .status()
             .map_err(|e| Error::Failed(e.to_string()))?
             .success();
-        return if ok {
+        if ok {
             Ok(())
         } else {
             Err(Error::Failed("The uninstaller was closed or stopped before it finished.".into()))
-        };
+        }
     }
     #[cfg(not(windows))]
     {
