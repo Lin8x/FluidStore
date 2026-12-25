@@ -1,5 +1,5 @@
 name: Feature request
-description: An idea to make FluidLibrary better
+description: An idea to make FluidStore better
 labels: [enhancement]
 body:
   - type: textarea

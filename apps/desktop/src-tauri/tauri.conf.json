@@ -89,7 +89,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "PENDING-KEY-GENERATION",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk1MTJDNjI3MjRFNjczMzEKUldReGMrWWtKOFlTbFVsNzM1cjVXc2NBV21lT1RUTjRLd1M0aUtoNWdjSTIvVW15WURVVnVDdTcK",
       "endpoints": [
         "https://github.com/Lin8x/FluidStore/releases/latest/download/latest.json"
       ],

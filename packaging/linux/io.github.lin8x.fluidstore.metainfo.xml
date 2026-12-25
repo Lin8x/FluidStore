@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.lin8x.fluidstore</id>
+  <name>FluidStore</name>
+  <summary>Find, install and update apps from every source</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="io.github.lin8x"><name>Lin8x</name></developer>
+  <update_contact>lin8x.github@gmail.com</update_contact>
+  <description>
+    <p>One store for every app source your computer can use: Flatpak, Snap, your system's packages, firmware, developer tools and GitHub releases. Find an app, choose where it comes from, and keep everything current from one place.</p>
+    <ul>
+      <li>Joins the same app from different sources into one page</li>
+      <li>Updates apps, system packages and firmware together</li>
+      <li>Holds versions, changes Flatpak permissions and switches sources</li>
+      <li>No account and no telemetry</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.lin8x.fluidstore.desktop</launchable>
+  <url type="homepage">https://github.com/Lin8x/FluidStore</url>
+  <url type="bugtracker">https://github.com/Lin8x/FluidStore/issues</url>
+  <url type="vcs-browser">https://github.com/Lin8x/FluidStore</url>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="@VERSION@" date="@DATE@"/></releases>
+</component>

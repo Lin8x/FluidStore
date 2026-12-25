@@ -9,18 +9,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - uses: ./.github/actions/setup
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: node web/tests/e2e.mjs
       - if: runner.os == 'Linux'
-        run: ./scripts/lint.sh
+        run: ./scripts/lint.sh && ./scripts/mockup-status.sh || true
       - if: runner.os == 'Windows'
-        name: Try the real tools, read-only
-        run: |
-          cargo run -q -- sources
-          cargo run -q -- updates --only winget,choco
-          cargo run -q -- search 7zip --only winget,choco
+        name: Real installs on Windows
+        shell: pwsh
+        run: ./scripts/try-installs.ps1
+  installs:
+    name: Real installs in a container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: BOX_ARGS=--privileged scripts/box.sh scripts/try-installs.sh

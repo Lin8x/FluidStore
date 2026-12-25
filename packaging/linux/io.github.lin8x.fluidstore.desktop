@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FluidStore
+GenericName=App store
+Comment=Find, install and update apps from every source
+Exec=fluidstore
+Icon=io.github.lin8x.fluidstore
+Terminal=false
+Categories=System;PackageManager;
+Keywords=apps;store;install;update;software;flatpak;snap;packages;
+StartupWMClass=fluidstore

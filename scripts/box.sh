@@ -3,6 +3,7 @@
 # Real installs and updates are tried in there, never on the computer itself.
 source "$(dirname "$0")/lib.sh"
 need docker
+mkdir -p "$HOME/.cargo/bin" "$HOME/.rustup"
 docker image inspect fluidstore-box >/dev/null 2>&1 || docker build -t fluidstore-box packaging/linux
 mkdir -p "$HOME/.cache/fluidstore-box/cargo"
 exec docker run --rm -i ${BOX_ARGS:-} -v "$ROOT:/src" -v "$HOME/.rustup:/root/.rustup:ro" -v "$HOME/.cargo/bin:/root/.cargo/bin:ro" \
