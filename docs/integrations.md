@@ -18,10 +18,10 @@ systemd-sysupdate images, and GNOME web apps.
 | AppImageHub | Linux | Single-file apps that run without installing. | Planned |
 | Portable Linux Apps | Linux | The AM database: AppImages and portable builds, updated from their makers. | Planned |
 | Soar packages | Linux | Static, portable binaries and AppImages from pkgforge. | Planned |
-| WinGet | Windows | Microsoft's package manager and its community list. | Works in the engine, tested on recorded output only |
+| WinGet | Windows | Microsoft's package manager and its community list. | Works in the engine, tested on made-up output only, not on the real tool yet |
 | Microsoft Store | Windows | Free Store apps install here. Paid ones open in the Store. | Planned |
-| Scoop | Windows | Portable apps and tools, no administrator needed. Add any bucket. | Works in the engine, tested on recorded output only |
-| Chocolatey | Windows | Community packages, or your own feed. | Works in the engine, tested on recorded output only |
+| Scoop | Windows | Portable apps and tools, no administrator needed. Add any bucket. | Works in the engine, tested on made-up output only, not on the real tool yet |
+| Chocolatey | Windows | Community packages, or your own feed. | Works in the engine, tested on made-up output only, not on the real tool yet |
 | F-Droid | Android | The free and open source Android catalog, built from source. | Planned |
 | IzzyOnDroid | Android | More open source Android apps, straight from their makers. | Planned |
 | Other F-Droid repositories | Android | Guardian Project, microG, or any repository address or QR code. | Planned |
@@ -33,18 +33,18 @@ systemd-sysupdate images, and GNOME web apps.
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
 | APT | Linux | Debian, Ubuntu and Mint packages, plus PPAs and any other repository. | Works in the engine, tested on a computer (reading only) |
-| DNF | Linux | Fedora and RHEL packages, plus RPM Fusion and COPR. | Works in the engine, tested on recorded output only |
-| Zypper | Linux | openSUSE packages, plus the Open Build Service. | Works in the engine, tested on recorded output only |
-| Pacman | Linux | Arch, Manjaro and EndeavourOS packages. | Works in the engine, tested on recorded output only |
+| DNF | Linux | Fedora and RHEL packages, plus RPM Fusion and COPR. | Works in the engine, tested on made-up output only, not on the real tool yet |
+| Zypper | Linux | openSUSE packages, plus the Open Build Service. | Works in the engine, tested on made-up output only, not on the real tool yet |
+| Pacman | Linux | Arch, Manjaro and EndeavourOS packages. | Works in the engine, tested on made-up output only, not on the real tool yet |
 | AUR | Linux | Community build recipes for Arch. The recipe is shown before it runs. | Planned |
-| Alpine APK | Linux | Alpine and postmarketOS packages. | Works in the engine, tested on recorded output only |
+| Alpine APK | Linux | Alpine and postmarketOS packages. | Works in the engine, tested on made-up output only, not on the real tool yet |
 | XBPS | Linux | Void Linux packages. | Planned |
 | Portage | Linux | Gentoo ebuilds, with USE flags you can edit. | Planned |
 | eopkg | Linux | Solus packages. | Planned |
 | Nix | Linux | nixpkgs and flakes, per user or for the whole system. | Planned |
 | Guix | Linux | Guix packages and channels. | Planned |
 | Image updates | Linux | rpm-ostree, bootc, systemd-sysupdate and SteamOS system images, with rollback. | Planned |
-| Homebrew | Linux | Formulae and taps on Linux. | Works in the engine, tested on recorded output only |
+| Homebrew | Linux | Formulae and taps on Linux. | Works in the engine, tested on made-up output only, not on the real tool yet |
 | Pacstall and deb-get | Linux | Community recipes for apps that ship their own .deb. | Planned |
 | Distrobox | Linux | Apps from another distribution, in a container, in your launcher. | Planned |
 | Windows' own list | Windows | Apps you installed by hand. FluidStore matches them to a source so they get updates. | Planned |
