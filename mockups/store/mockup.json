@@ -12,7 +12,8 @@
     "Draft 1, 2026-12-25. App Store style layout with original art: Today cards, app pages, a Get button that becomes a progress ring, then Open.",
     "Copies of the same app from different sources are joined into one page with a source picker.",
     "Manage covers source, version, channel, hold, permissions, launch options, storage, files and history.",
-    "Twelve icon concepts in icons.js. None chosen yet.",
-    "No macOS or iOS for now (Dan, 2026-12-25)."
+    "Twelve icon concepts in icons.js, grouped, with a color for each. None chosen yet.",
+    "No macOS or iOS for now (Dan, 2026-12-25).",
+    "Round 2, 2026-12-25, after Dan's review: everything smaller; search and lists filter by type (apps, games, add-ons, command line, self-hosted, web apps, system parts) and group by it; drawn icons for the sample apps (art.js) and one icon per source; icon picker reorganized; new pages Plugins, Your catalogs, Add your own and What works where."
   ]
 }

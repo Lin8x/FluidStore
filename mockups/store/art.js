@@ -1,0 +1,73 @@
+// Icons for the made-up apps: one small object each, lit from the top, on the shared 100 unit tile.
+// Original drawings. window.ART[id] = [top color, bottom color, drawing]. L() draws the rest in a few
+// plain styles from the glyph set. Gradients: url(#w) white, url(#d) dark, url(#y) gold, url(#r) red,
+// url(#b) blue, url(#g) green, url(#p) purple, url(#o) orange, url(#t) teal, url(#k) pink.
+(function () {
+  const S = `filter="url(#s)"`, hl = (d, w = 1.6, o = .7) => `<path d="${d}" fill="none" stroke="#fff" stroke-opacity="${o}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const ln = (d, c, w = 5) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const R = (x, y, w, h, r, f, a = "") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" ${a}/>`, O = (x, y, r, f, a = "") => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${a}/>`, P = (d, f, a = "") => `<path d="${d}" fill="${f}" ${a}/>`;
+  const W = "url(#w)", K = "url(#d)", Y = "url(#y)", RD = "url(#r)", B = "url(#b)", G = "url(#g)", V = "url(#p)", OR = "url(#o)", T = "url(#t)", PK = "url(#k)";
+  window.ART = {
+    "pigment": ["#fff8ec", "#f3dcc0", P("M50 20C30 20 17 34 17 51S31 82 47 82C55 82 55 75 52 71S52 62 60 62H70C78 62 83 57 83 48C83 31 68 20 50 20Z", "url(#wd)", S) + O(34, 44, 6, RD) + O(47, 33, 6, Y) + O(64, 36, 6, G) + O(32, 60, 6, B)],
+    "halftone": ["#2b3040", "#12151f", `<g ${S}>` + R(20, 25, 60, 50, 8, W) + "</g>" + R(25, 30, 50, 34, 4, B) + O(62, 40, 5, Y) + P("M25 64V56L39 43L52 56L59 50L75 64Z", G)],
+    "cutline": ["#ff8a6b", "#d42a4a", `<g ${S}>` + R(19, 40, 62, 38, 7, K) + P("M19 38L22 27Q23 24 26 24L78 24Q81 24 80 28L78 38Z", W) + P("M31 24H42L36 38H25ZM55 24H66L60 38H49Z", "#2a3040") + "</g>" + P("M43 50L61 59L43 68Z", W)],
+    "anchorpoint": ["#e9fbf7", "#b5e6dc", ln("M22 70C28 30 72 30 78 70", "#0f9a88", 5) + ln("M26 32H74", "#37b8a6", 2.5) + `<g ${S}>` + R(16, 64, 12, 12, 3, W) + R(72, 64, 12, 12, 3, W) + R(43, 25, 14, 14, 3, T) + O(25, 32, 5, T) + O(75, 32, 5, T) + "</g>"],
+    "beatgrid": ["#3a2450", "#170d26", [0, 1, 2].map((r) => [0, 1, 2].map((c) => R(22 + c * 20, 22 + r * 20, 16, 16, 4.5, [PK, "#5a4474", OR, "#5a4474", V, PK, B, "#5a4474", Y][r * 3 + c], S)).join("")).join("")],
+    "blockform": ["#fff1c9", "#f2bb4d", `<g ${S}>` + P("M50 19L79 35L50 51L21 35Z", "#fff3d2") + P("M21 35L50 51V83L21 67Z", OR) + P("M79 35L50 51V83L79 67Z", "#c4570c") + "</g>" + hl("M21 35L50 51L79 35M50 51V83", 1.4)],
+    "marginalia": ["#ffd76a", "#ee9c1c", `<g ${S}>` + R(26, 19, 50, 62, 6, W) + R(26, 19, 11, 62, 5, RD) + "</g>" + ln("M45 34H67M45 45H67M45 56H59", "#a9b4c6", 3.4) + `<g ${S}><path d="M62 74L80 50L87 55L69 79L60 82Z" fill="url(#b)"/></g>`],
+    "ledgerline": ["#6fe29b", "#12854a", `<g ${S}>` + R(20, 24, 60, 52, 7, W) + "</g>" + R(20, 24, 60, 12, 6, "#0f6a3a") + ln("M20 49H80M20 62H80M40 36V76M60 36V76", "#c7d3df", 2) + R(41, 50, 18, 11, 1, G)],
+    "inkwell": ["#e6f0ff", "#a9c8f5", `<g ${S}>` + P("M30 17H58L74 33V77Q74 83 68 83H32Q26 83 26 77V21Q26 17 30 17Z", W) + P("M58 17L74 33H62Q58 33 58 29Z", "#9ab8e6") + "</g>" + ln("M35 45H65M35 55H65M35 65H53", "#3a7be0", 4)],
+    "letterslot": ["#7fd0ff", "#1f78dc", `<g ${S}>` + R(18, 29, 64, 44, 8, W) + "</g>" + P("M20 33Q50 66 80 33Q79 29 74 29H26Q21 29 20 33Z", "#fff", `stroke="#9cb9de" stroke-width="2"`) + O(74, 31, 9, RD, S)],
+    "weekwise": ["#f5f7fb", "#cfd7e4", `<g ${S}>` + R(21, 23, 58, 57, 9, W) + P("M21 38V32Q21 23 30 23H70Q79 23 79 32V38Z", RD) + "</g>" + [0, 1, 2].map((r) => [0, 1, 2, 3].map((c) => O(31.5 + c * 12.3, 48 + r * 11, 3.4, r === 1 && c === 2 ? "#e23b3b" : "#b9c3d3")).join("")).join("")],
+    "tasklane": ["#8a98ff", "#3940c8", `<g ${S}>` + R(22, 22, 56, 56, 14, W) + "</g>" + ln("M35 51L46 62L66 38", "#3f49d6", 8)],
+    "forgepad": ["#39435c", "#121726", ln("M37 33L21 50L37 67", "#6fc3ff", 7) + ln("M63 33L79 50L63 67", "#ffb95c", 7) + ln("M56 27L44 73", "#ffffff", 6)],
+    "shellby": ["#d9dee8", "#98a3b6", `<g ${S}>` + R(16, 22, 68, 56, 9, K) + "</g>" + P("M16 34V31Q16 22 25 22H75Q84 22 84 31V34Z", "#5b6780") + ln("M27 46L36 54L27 62", "#6df09b", 5) + ln("M43 63H58", "#fff", 5)],
+    "querybird": ["#ffe3bd", "#f3a54c", [62, 46, 30].map((y) => `<g ${S}><path d="M26 ${y}V${y + 11}A24 8 0 0 0 74 ${y + 11}V${y}Z" fill="url(#o)"/><ellipse cx="50" cy="${y}" rx="24" ry="8" fill="#ffd9a0"/></g>`).join("")],
+    "branchwise": ["#fff", "#e3dbe0", ln("M34 28V72M34 56C34 46 66 54 66 38", "#d63d52", 6) + O(34, 27, 8, RD, S) + O(34, 73, 8, RD, S) + O(66, 34, 8, OR, S)],
+    "boxyard": ["#a6dcff", "#2f7fd8", `<g ${S}>` + R(18, 56, 30, 20, 3, B) + R(52, 56, 30, 20, 3, OR) + R(35, 32, 30, 20, 3, RD) + "</g>" + ln("M25 60V72M32 60V72M40 60V72M59 60V72M66 60V72M74 60V72M42 36V48M50 36V48M58 36V48", "rgba(255,255,255,.55)", 2)],
+    "kestrel": ["#ffffff", "#cfdcf0", O(50, 50, 32, B, S) + O(50, 50, 26, "#f4f8ff") + P("M66 34L55 55L45 45Z", RD) + P("M34 66L55 55L45 45Z", "#8391a8") + O(50, 50, 3, "#fff")],
+    "parley": ["#7ff0ae", "#0f9d57", P("M20 32Q20 23 29 23H58Q67 23 67 32V47Q67 56 58 56H40L28 66V56Q20 55 20 47Z", W, S) + P("M80 48Q80 40 72 40H52Q44 40 44 48V60Q44 68 52 68H62L73 77V68Q80 67 80 60Z", "url(#b)", S)],
+    "feedwell": ["#ffc27a", "#e5650f", O(31, 69, 8, W, S) + ln("M24 45A31 31 0 0 1 55 76M24 26A50 50 0 0 1 74 76", "#fff", 9)],
+    "reelhouse": ["#434b60", "#141825", O(50, 50, 32, OR, S) + hl("M26 38A27 27 0 0 1 74 38", 2) + P("M42 34L68 50L42 66Z", W, S)],
+    "dialtone": ["#f7e3c8", "#d5a26a", `<g ${S}>` + R(17, 34, 66, 42, 9, "url(#wd2)") + ln("M34 34L62 19", "#6b3f1a", 4) + "</g>" + O(37, 55, 13, "#3a2210") + O(37, 55, 9, "#6d4524") + R(56, 42, 20, 11, 3, "#fff2d6") + O(61, 65, 4.5, Y) + O(73, 65, 4.5, Y)],
+    "snapcrate": ["#8ff0df", "#0b8a80", `<g ${S}>` + R(20, 26, 60, 16, 4, W) + P("M24 42H76V72Q76 77 71 77H29Q24 77 24 72Z", "#e4eef4") + "</g>" + R(41, 49, 18, 7, 3.5, "#0d7f77")],
+    "keyhole": ["#ffe48c", "#e89a12", ln("M36 46V36A14 14 0 0 1 64 36V46", "#6d7890", 8) + R(25, 44, 50, 38, 9, W, S) + O(50, 59, 6, "#39435a") + P("M47 61H53L55 72H45Z", "#39435a")],
+    "gaugework": ["#2f3b4d", "#101722", O(50, 53, 32, W, S) + ln("M29 62A23 23 0 0 1 50 30", "#2fbf71", 6) + ln("M50 30A23 23 0 0 1 71 62", "#f0a01e", 6) + ln("M50 54L62 40", "#e0393f", 5) + O(50, 54, 5, K)],
+    "clipstack": ["#cdb7ff", "#6a3fe0", `<g ${S}>` + R(34, 20, 42, 50, 7, "#e4d9ff") + "</g>" + `<g ${S}>` + R(24, 30, 42, 50, 7, W) + "</g>" + ln("M33 45H57M33 55H57M33 65H48", "#a68ae8", 4)],
+    "nightlamp": ["#46509c", "#141a44", P("M62 22A30 30 0 1 0 79 61A25 25 0 0 1 62 22Z", Y, S) + O(72, 32, 2.6, "#fff") + O(80, 45, 1.8, "#fff") + O(66, 45, 1.6, "#fff")],
+    "starfinder": ["#4a3f9f", "#120d38", O(50, 46, 20, OR, S) + `<ellipse cx="50" cy="46" rx="36" ry="9" fill="none" stroke="#ffe3a8" stroke-width="4.500" transform="rotate(-18 50 46)"/>` + P("M31 40A20 20 0 0 1 69 40L68 46L32 52Z", OR) + [[22, 24, 2], [80, 22, 1.6], [76, 74, 2.2], [26, 78, 1.5], [55, 82, 1.7]].map(([x, y, r]) => O(x, y, r, "#fff")).join("")],
+    "phrasebox": ["#ffb1cd", "#d8346f", R(18, 24, 40, 34, 9, W, S) + R(42, 42, 40, 34, 9, K, S) + ln("M28 49L38 32L48 49M32 43H44", "#d8346f", 4) + ln("M52 52H72M62 47V52M55 68C64 66 68 60 69 52M57 57C60 63 65 67 71 68", "#fff", 3.4)],
+    "protonic": ["#e6fbf8", "#a5e0d8", [0, 60, 120].map((a) => `<ellipse cx="50" cy="50" rx="33" ry="12" fill="none" stroke="#0d9488" stroke-width="4" transform="rotate(${a} 50 50)"/>`).join("") + O(50, 50, 8, RD, S) + O(83, 50, 4, B) + O(33.5, 21.5, 4, OR) + O(33.5, 78.5, 4, V)],
+    "hexhollow": ["#8c3a3a", "#2c0f18", P("M50 17L79 27V50Q79 72 50 84Q21 72 21 50V27Z", "url(#st)", S) + P("M50 24L73 32V50Q73 67 50 77Z", "#5f1722") + P("M50 24L27 32V50Q27 67 50 77Z", RD) + ln("M50 34V66M40 44H60", "#ffe7ad", 5)],
+    "cartwheel-kart": ["#b4e8ff", "#49a9e8", P("M18 78H82V70H18Z", "#47596e") + `<g ${S}>` + P("M20 62Q20 50 32 48L42 36Q44 33 49 33H60Q65 33 67 37L72 48Q82 49 82 58V64H20Z", RD) + "</g>" + P("M45 48L51 39H59Q61 39 62 41L65 48Z", "#e8f6ff") + O(34, 66, 9, K) + O(68, 66, 9, K) + O(34, 66, 4, "#d6dee8") + O(68, 66, 4, "#d6dee8")],
+    "castle-quill": ["#ffd9a1", "#c9713a", `<g ${S}>` + P("M22 78V34H30V40H36V34H44V46H56V34H64V40H70V34H78V78Z", "url(#st)") + "</g>" + P("M43 78V66A7 7 0 0 1 57 66V78Z", "#4a2a18") + ln("M50 46V22", "#6b4a34", 3) + P("M51 21L68 26L51 32Z", RD)],
+    "dicewright": ["#bba2ff", "#5b32cf", `<g transform="rotate(-12 42 52)" ${S}>` + R(22, 32, 40, 40, 9, W) + "</g>" + `<g transform="rotate(-12 42 52)">` + [[32, 42], [52, 42], [42, 52], [32, 62], [52, 62]].map(([x, y]) => O(x, y, 4, "#3a2a6a")).join("") + "</g>" + `<g transform="rotate(16 70 40)" ${S}>` + R(57, 24, 26, 26, 6, RD) + "</g>" + O(66, 33, 3, "#fff") + O(74, 42, 3, "#fff")],
+    "queen-s-gate": ["#dbe2ee", "#8793ab", `<g ${S}>` + P("M27 78H73V72Q68 70 66 62L72 36L60 48L50 28L40 48L28 36L34 62Q32 70 27 72Z", K) + O(50, 25, 5, Y) + O(28, 33, 4, Y) + O(72, 33, 4, Y) + "</g>" + ln("M35 63H65", "#7583a0", 3)],
+    "astrohaul": ["#3c4fae", "#0d1238", O(30, 74, 26, V) + `<g transform="rotate(35 58 42)" ${S}>` + P("M50 62Q58 78 66 62Z", Y) + P("M45 50L38 64L48 62ZM71 50L78 64L68 62Z", RD) + P("M58 16Q72 32 70 62H46Q44 32 58 16Z", W) + O(58, 39, 6, B) + "</g>" + O(20, 26, 2, "#fff") + O(84, 74, 2, "#fff") + O(34, 18, 1.5, "#fff")],
+    "ghostlight": ["#2d5a66", "#0a1f2a", O(50, 50, 34, "#ffe9a3", `opacity=".18"`) + P("M28 78V46A22 22 0 0 1 72 46V78L65 71L57 78L50 71L43 78L35 71Z", W, S) + O(42, 47, 4, "#20323c") + O(58, 47, 4, "#20323c") + ln("M45 58Q50 62 55 58", "#20323c", 3)],
+    "blockade": ["#ffe2b0", "#ef9a3d", R(18, 18, 64, 64, 10, "#8a4a16", S) + R(23, 23, 16, 34, 4, B) + R(42, 23, 35, 16, 4, G) + R(42, 42, 35, 16, 4, RD) + R(23, 61, 35, 16, 4, Y) + R(61, 61, 16, 16, 4, V)],
+    "sprout-valley": ["#b8ecff", "#6cc3ea", P("M0 66Q30 50 56 62T100 58V100H0Z", G) + ln("M50 72V44", "#2f7d32", 5) + `<g ${S}>` + P("M50 50Q30 50 26 28Q48 26 50 50Z", "#7ed957") + P("M50 46Q52 24 76 22Q76 46 50 46Z", "#4fbf4a") + "</g>" + P("M36 70H64L60 84H40Z", "url(#wd2)")],
+    "trail-atlas": ["#eaf7c9", "#a6cf57", `<g ${S}>` + P("M19 28L39 21V73L19 80Z", "#f6fbe8") + P("M39 21L61 28V80L39 73Z", "#d5ecab") + P("M61 28L81 21V73L61 80Z", "#f6fbe8") + "</g>" + ln("M26 66C36 52 46 66 54 54", "#8a6a2c", 3) + P("M64 28A12 12 0 0 1 76 40Q76 49 64 61Q52 49 52 40A12 12 0 0 1 64 28Z", RD, S) + O(64, 40, 4.5, "#fff")],
+    "larder": ["#ffb09c", "#d63c34", O(50, 52, 30, W, S) + O(50, 52, 21, "#eef1f6") + ln("M41 36V46Q41 51 45 51V68M36 36V46Q36 51 45 51M45 36V51", "#5d6a80", 3.4) + ln("M60 68V36Q67 42 65 54H60", "#5d6a80", 3.8)],
+    "repcount": ["#d8dee9", "#8f9bb0", ln("M34 50H66", "#505c72", 7) + `<g ${S}>` + R(17, 38, 9, 24, 4, K) + R(27, 30, 11, 40, 4, RD) + R(62, 30, 11, 40, 4, RD) + R(74, 38, 9, 24, 4, K) + "</g>"],
+    "battery-ring": ["#22303a", "#0b141a", O(50, 50, 28, "none", `stroke="#33464f" stroke-width="9"`) + ln("M50 22A28 28 0 1 1 23 57", "#46e08a", 9) + P("M53 34L40 53H49L46 67L60 47H51Z", "#fff")],
+    "graphite-dawn": ["#ff9d6e", "#3a2f5c", P("M0 70H100V100H0Z", "#1d1a2e") + O(50, 66, 18, Y) + P("M0 72L22 54L38 68L58 50L100 74V100H0Z", "#26213c")],
+    "dock-nudge": ["#8cc4ff", "#2b62d6", R(16, 24, 68, 46, 7, "#ffffff", `opacity=".35"`) + `<g ${S}>` + R(22, 56, 56, 18, 8, W) + "</g>" + R(27, 60, 10, 10, 3, RD) + R(40, 60, 10, 10, 3, Y) + R(53, 60, 10, 10, 3, G) + R(66, 60, 8, 10, 3, V)],
+    "paperclip-icons": ["#fff3c2", "#efc04a", R(20, 20, 27, 27, 8, B, S) + R(53, 20, 27, 27, 8, RD, S) + R(20, 53, 27, 27, 8, G, S) + R(53, 53, 27, 27, 8, V, S)],
+    "harbour-mono": ["#ffffff", "#dbe2ec", ln("M24 68L36 32L48 68M28 57H44", "#1c2436", 6) + ln("M72 46A10 11 0 1 0 72 62M73 42V68", "#2f6fe0", 6)],
+    "tidy-tiles": ["#3e2f74", "#160f33", R(20, 22, 34, 56, 5, V, S) + R(58, 22, 22, 26, 5, PK, S) + R(58, 52, 22, 26, 5, B, S)],
+    "ripfind": ["#2a3245", "#0d111b", ln("M20 34H42M20 50H34M20 66H40", "#5f6d88", 4) + O(58, 46, 16, "#fff", `fill-opacity=".12" stroke="#fff" stroke-width="6"`) + ln("M70 59L82 73", "#ffb238", 8)],
+    "jsonpeek": ["#2a3245", "#0d111b", ln("M38 24Q28 24 28 34V42Q28 50 20 50Q28 50 28 58V66Q28 76 38 76M62 24Q72 24 72 34V42Q72 50 80 50Q72 50 72 58V66Q72 76 62 76", "#ffd45e", 6) + O(50, 50, 5, "#fff")],
+    "treewalk": ["#2a3245", "#0d111b", ln("M30 26V70H44M30 48H44", "#5f6d88", 4) + R(22, 18, 22, 14, 4, Y) + R(46, 41, 30, 14, 4, G) + R(46, 63, 30, 14, 4, B)],
+    "photoshelf": ["#ffd3e4", "#e26fa0", `<g transform="rotate(-9 44 50)" ${S}>` + R(20, 28, 40, 44, 4, W) + R(24, 32, 32, 28, 2, B) + "</g>" + `<g transform="rotate(8 60 52)" ${S}>` + R(40, 28, 40, 44, 4, W) + R(44, 32, 32, 28, 2, OR) + "</g>"],
+    "homeboard": ["#c9ecff", "#5db2e8", P("M50 19L83 48H74V77Q74 80 71 80H29Q26 80 26 77V48H17Z", W, S) + R(35, 50, 12, 11, 3, B) + R(53, 50, 12, 11, 3, G) + R(35, 65, 12, 11, 3, Y) + R(53, 65, 12, 11, 3, RD)],
+    "hearth": ["#ffd888", "#ef7c1d", P("M50 17C54 32 74 40 74 61A24 24 0 0 1 26 61C26 50 33 45 36 36C42 40 43 45 43 48C50 40 52 28 50 17Z", RD, S) + P("M50 48C54 56 62 58 62 68A12 12 0 0 1 38 68C38 60 47 57 50 48Z", Y)],
+    "dropshelf": ["#7ec4ff", "#1c5fd0", P("M32 70A15 15 0 0 1 30 40A20 20 0 0 1 68 36A17 17 0 0 1 70 70Z", W, S) + ln("M50 64V48M43 54L50 47L57 54", "#1c5fd0", 5)],
+    "watchtower-lite": ["#1f4a3a", "#07201a", ln("M14 54H32L40 34L52 72L61 46L66 54H86", "#5ff0a5", 6)],
+    "vaultkeep": ["#c7d0de", "#76839b", R(18, 20, 64, 58, 9, K, S) + R(24, 26, 52, 46, 6, "#3e4a63") + O(50, 49, 14, W, S) + ln("M50 38V60M39 49H61", "#5b6880", 4) + O(50, 49, 5, Y)],
+  };
+  for (const k in window.ART) window.ART[k][2] = window.ART[k][2].replace(/url\(#/g, "url(#art-");
+  // Shared paints, put into the page once.
+  const gr = (id, a, b) => `<linearGradient id="art-${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+  window.ART_DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${gr("w", "#ffffff", "#dfe6f1") + gr("d", "#4d5870", "#1a2030") + gr("y", "#ffe07a", "#f0a014") + gr("r", "#ff8272", "#d5292f") + gr("b", "#6cbcff", "#1a5fd8") + gr("g", "#74e59a", "#14914c") + gr("p", "#bfa2ff", "#6236d8") + gr("o", "#ffbf66", "#ea6a0c") + gr("t", "#5fe6d2", "#0a8478") + gr("k", "#ff9fcb", "#d9367c") + gr("wd", "#d79a5c", "#a4632b") + gr("wd2", "#b9763c", "#7a4218") + gr("st", "#eef1f6", "#a5afc0")}<filter id="art-s" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="1.800" stdDeviation="1.800" flood-color="#0b1226" flood-opacity=".32"/></filter></defs></svg>`;
+})();
