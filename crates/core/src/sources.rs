@@ -24,6 +24,8 @@ struct Tool {
     held: &'static [&'static str],
     hold: &'static [&'static str],
     unhold: &'static [&'static str],
+    /// Gets the newest package list, for tools that don't do it themselves.
+    refresh: &'static [&'static str],
     /// Changes need the system's permission prompt.
     admin: bool,
     ok: &'static [i32],
@@ -52,6 +54,7 @@ const NONE: Tool = Tool {
     held: &[],
     hold: &[],
     unhold: &[],
+    refresh: &[],
     admin: false,
     ok: &[],
     parse: |_, _, _| Ok(vec![]),
@@ -73,36 +76,36 @@ static TOOLS: &[Tool] = &[
         installed: &["snap", "list"], updates: &["snap", "refresh", "--list"], search: &["snap", "find", "{q}"],
         install: &["snap", "install", "{id}"], update: &["snap", "refresh", "{id}"], update_all: &["snap", "refresh"],
         remove: &["snap", "remove", "{id}"], purge: &["snap", "remove", "--purge", "{id}"], held: &["snap", "list"], hold: &["snap", "refresh", "--hold", "{id}"], unhold: &["snap", "refresh", "--unhold", "{id}"], info: &["snap", "info", "{id}"], parse: snap, ..NONE },
-    Tool { id: "apt", name: "APT", kind: Kind::System, program: "apt-get", can: HOLDS, admin: true,
+    Tool { id: "apt", name: "APT", kind: Kind::System, program: "apt-get", can: &[Search, List, Updates, Install, Update, Remove, Info, Hold, Refresh], admin: true,
         installed: &["dpkg-query", "-W", "-f=${db:Status-Abbrev}\\t${binary:Package}\\t${Version}\\t${binary:Summary}\\n"],
         updates: &["apt", "list", "--upgradable"], search: &["apt-cache", "search", "--", "{q}"],
         install: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "-y", "--", "{id}"], update: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "--only-upgrade", "-y", "--", "{id}"],
         update_all: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "upgrade", "--with-new-pkgs", "-y"],
-        remove: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "remove", "-y", "--", "{id}"], purge: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "purge", "-y", "--", "{id}"], held: &["apt-mark", "showhold"], hold: &["apt-mark", "hold", "--", "{id}"], unhold: &["apt-mark", "unhold", "--", "{id}"], info: &["apt-cache", "show", "--no-all-versions", "--", "{id}"], parse: apt, ..NONE },
+        remove: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "remove", "-y", "--", "{id}"], purge: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "purge", "-y", "--", "{id}"], held: &["apt-mark", "showhold"], hold: &["apt-mark", "hold", "--", "{id}"], unhold: &["apt-mark", "unhold", "--", "{id}"], info: &["apt-cache", "show", "--no-all-versions", "--", "{id}"], refresh: &["apt-get", "update"], parse: apt, ..NONE },
     Tool { id: "dnf", name: "DNF", kind: Kind::System, program: "dnf", can: FULL, admin: true, ok: &[100],
         installed: &["rpm", "-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{SUMMARY}\\n"],
         updates: &["dnf", "-q", "check-update"], search: &["dnf", "-q", "search", "{q}"],
         install: &["dnf", "install", "-y", "--", "{id}"], update: &["dnf", "upgrade", "-y", "--", "{id}"],
         update_all: &["dnf", "upgrade", "-y"], remove: &["dnf", "remove", "-y", "--", "{id}"], info: &["dnf", "-q", "info", "--", "{id}"], parse: dnf, ..NONE },
-    Tool { id: "zypper", name: "Zypper", kind: Kind::System, program: "zypper", can: FULL, admin: true, ok: &[100, 101, 104],
+    Tool { id: "zypper", name: "Zypper", kind: Kind::System, program: "zypper", can: &[Search, List, Updates, Install, Update, Remove, Info, Refresh], admin: true, ok: &[100, 101, 104],
         installed: &["rpm", "-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{SUMMARY}\\n"],
         updates: &["zypper", "-q", "--non-interactive", "list-updates"], search: &["zypper", "-q", "--non-interactive", "search", "{q}"],
         install: &["zypper", "--non-interactive", "install", "--", "{id}"], update: &["zypper", "--non-interactive", "update", "--", "{id}"],
-        update_all: &["zypper", "--non-interactive", "update"], remove: &["zypper", "--non-interactive", "remove", "--", "{id}"], info: &["zypper", "-q", "--non-interactive", "info", "--", "{id}"], parse: zypper, ..NONE },
+        update_all: &["zypper", "--non-interactive", "update"], remove: &["zypper", "--non-interactive", "remove", "--", "{id}"], info: &["zypper", "-q", "--non-interactive", "info", "--", "{id}"], refresh: &["zypper", "--non-interactive", "refresh"], parse: zypper, ..NONE },
     // Arch doesn't support updating one package on its own, so every update is a full one.
     Tool { id: "pacman", name: "Pacman", kind: Kind::System, program: "pacman", can: FULL, admin: true, ok: &[1],
         installed: &["pacman", "-Q"], updates: &["pacman", "-Qu"], search: &["pacman", "-Ss", "--", "{q}"],
         install: &["pacman", "-S", "--noconfirm", "--needed", "--", "{id}"], update: &["pacman", "-Syu", "--noconfirm"],
         update_all: &["pacman", "-Syu", "--noconfirm"], remove: &["pacman", "-Rs", "--noconfirm", "--", "{id}"],
         purge: &["pacman", "-Rns", "--noconfirm", "--", "{id}"], info: &["pacman", "-Si", "--", "{id}"], parse: pacman, ..NONE },
-    Tool { id: "apk", name: "Alpine APK", kind: Kind::System, program: "apk", can: FULL, admin: true,
+    Tool { id: "apk", name: "Alpine APK", kind: Kind::System, program: "apk", can: &[Search, List, Updates, Install, Update, Remove, Info, Refresh], admin: true,
         installed: &["apk", "list", "--installed"], updates: &["apk", "list", "--upgradable"], search: &["apk", "search", "-v", "--", "{q}"],
         install: &["apk", "add", "--", "{id}"], update: &["apk", "add", "-u", "--", "{id}"], update_all: &["apk", "upgrade"],
-        remove: &["apk", "del", "--", "{id}"], purge: &["apk", "del", "--purge", "--", "{id}"], info: &["apk", "info", "-d", "-w", "-s", "--", "{id}"], parse: apk, ..NONE },
-    Tool { id: "brew", name: "Homebrew", kind: Kind::System, program: "brew", can: FULL, ok: &[1],
+        remove: &["apk", "del", "--", "{id}"], purge: &["apk", "del", "--purge", "--", "{id}"], info: &["apk", "info", "-d", "-w", "-s", "--", "{id}"], refresh: &["apk", "update"], parse: apk, ..NONE },
+    Tool { id: "brew", name: "Homebrew", kind: Kind::System, program: "brew", can: &[Search, List, Updates, Install, Update, Remove, Info, Refresh], ok: &[1],
         installed: &["brew", "list", "--versions"], updates: &["brew", "outdated", "--json=v2"], search: &["brew", "search", "{q}"],
         install: &["brew", "install", "{id}"], update: &["brew", "upgrade", "{id}"], update_all: &["brew", "upgrade"],
-        remove: &["brew", "uninstall", "{id}"], purge: &["brew", "uninstall", "--zap", "{id}"], info: &["brew", "desc", "{id}"], parse: brew, ..NONE },
+        remove: &["brew", "uninstall", "{id}"], purge: &["brew", "uninstall", "--zap", "{id}"], info: &["brew", "desc", "{id}"], refresh: &["brew", "update"], parse: brew, ..NONE },
     Tool { id: "fwupd", name: "LVFS firmware", kind: Kind::Firmware, program: "fwupdmgr", can: &[List, Updates, Update], ok: &[2],
         installed: &["fwupdmgr", "get-devices", "--json"], updates: &["fwupdmgr", "get-updates", "--json"],
         update: &["fwupdmgr", "update", "{id}", "--assume-yes", "--no-reboot-check"],
@@ -115,10 +118,10 @@ static TOOLS: &[Tool] = &[
         update: &["winget", "upgrade", "--id", "{id}", "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
         update_all: &["winget", "upgrade", "--all", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
         remove: &["winget", "uninstall", "--id", "{id}", "--exact", "--silent", "--disable-interactivity"], held: &["winget", "pin", "list", "--disable-interactivity"], hold: &["winget", "pin", "add", "--id", "{id}", "--exact", "--disable-interactivity", "--accept-source-agreements"], unhold: &["winget", "pin", "remove", "--id", "{id}", "--exact", "--disable-interactivity"], info: &["winget", "show", "--id", "{id}", "--exact", "--accept-source-agreements", "--disable-interactivity"], parse: winget, ..NONE },
-    Tool { id: "scoop", name: "Scoop", program: "scoop", can: HOLDS,
+    Tool { id: "scoop", name: "Scoop", program: "scoop", can: &[Search, List, Updates, Install, Update, Remove, Info, Hold, Refresh],
         installed: &["scoop", "list"], updates: &["scoop", "status"], search: &["scoop", "search", "{q}"],
         install: &["scoop", "install", "{id}"], update: &["scoop", "update", "{id}"], update_all: &["scoop", "update", "*"],
-        remove: &["scoop", "uninstall", "{id}"], purge: &["scoop", "uninstall", "--purge", "{id}"], held: &["scoop", "list"], hold: &["scoop", "hold", "{id}"], unhold: &["scoop", "unhold", "{id}"], info: &["scoop", "info", "{id}"], parse: scoop, ..NONE },
+        remove: &["scoop", "uninstall", "{id}"], purge: &["scoop", "uninstall", "--purge", "{id}"], held: &["scoop", "list"], hold: &["scoop", "hold", "{id}"], unhold: &["scoop", "unhold", "{id}"], info: &["scoop", "info", "{id}"], refresh: &["scoop", "update"], parse: scoop, ..NONE },
     Tool { id: "choco", name: "Chocolatey", program: "choco", can: HOLDS, admin: true, ok: &[2],
         installed: &["choco", "list", "-r"], updates: &["choco", "outdated", "-r"], search: &["choco", "search", "{q}", "-r"],
         install: &["choco", "install", "{id}", "-y"], update: &["choco", "upgrade", "{id}", "-y"], update_all: &["choco", "upgrade", "all", "-y"],
@@ -208,6 +211,7 @@ impl Source for Tool {
                 self.plan(self.install, check_id(id)?, origin, "")
             }
             Action::Update { id } => self.plan(self.update, check_id(id)?, "", ""),
+            Action::Refresh => self.plan(self.refresh, "", "", ""),
             Action::UpdateAll => self.plan(self.update_all, "", "", ""),
             Action::Remove { id, purge } => {
                 let t = if *purge && !self.purge.is_empty() { self.purge } else { self.remove };
@@ -337,7 +341,7 @@ fn apt(src: &str, q: &Query, out: &str) -> R<Vec<Package>> {
         .filter_map(|l| match q {
             Query::Installed => {
                 let c: Vec<&str> = l.split('\t').collect();
-                (c.len() >= 4 && c[0].starts_with("ii"))
+                (c.len() >= 4 && c[0].chars().nth(1) == Some('i'))
                     .then(|| Package { summary: c[3].into(), ..pkg(src, c[1], c[1], c[2]) })
             }
             // name/suite,suite 2.0 amd64 [upgradable from: 1.0]
@@ -765,8 +769,8 @@ mod tests {
 
     #[test]
     fn reads_apt() {
-        let l = "ii \tpigment\t3.9-1\tPaint things\nrc \tgone\t1.0\tRemoved, settings kept\n";
-        assert_eq!(short(&read("apt", Query::Installed, l)), [("pigment", "3.9-1", "")]);
+        let l = "ii \tpigment\t3.9-1\tPaint things\nhi \theld\t1.0\tKept\nrc \tgone\t1.0\tRemoved, settings kept\n";
+        assert_eq!(short(&read("apt", Query::Installed, l)), [("pigment", "3.9-1", ""), ("held", "1.0", "")]);
         let u = "Listing...\npigment/resolute-updates,resolute-security 4.0-1ubuntu2 amd64 [upgradable from: 3.9-1]\n";
         let v = read("apt", Query::Updates, u);
         assert_eq!(short(&v), [("pigment", "3.9-1", "4.0-1ubuntu2")]);

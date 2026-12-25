@@ -1,0 +1,101 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "FluidStore",
+  "mainBinaryName": "fluidstore",
+  "identifier": "io.github.lin8x.fluidstore",
+  "build": {
+    "frontendDist": "../../../web/app"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "FluidStore",
+        "width": 1220,
+        "height": 820,
+        "minWidth": 360,
+        "minHeight": 300
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://dl.flathub.org; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "freezePrototype": false
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb",
+      "rpm",
+      "appimage",
+      "nsis",
+      "msi"
+    ],
+    "createUpdaterArtifacts": true,
+    "category": "Utility",
+    "shortDescription": "Every app, one store",
+    "longDescription": "Find, install, update and manage free and open source apps from every source your computer can use, and open your Fluid apps.",
+    "copyright": "Copyright 2026 Lin8x",
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/Lin8x/FluidStore",
+    "publisher": "Lin8x",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": null,
+        "section": "admin",
+        "files": {
+          "/usr/share/icons/hicolor/16x16/apps/fluidstore.png": "icons/linux/hicolor/16x16/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/22x22/apps/fluidstore.png": "icons/linux/hicolor/22x22/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/24x24/apps/fluidstore.png": "icons/linux/hicolor/24x24/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/48x48/apps/fluidstore.png": "icons/linux/hicolor/48x48/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/64x64/apps/fluidstore.png": "icons/linux/hicolor/64x64/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/96x96/apps/fluidstore.png": "icons/linux/hicolor/96x96/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/256x256/apps/fluidstore.png": "icons/linux/hicolor/256x256/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/scalable/apps/fluidstore.svg": "icons/linux/hicolor/scalable/apps/io.github.lin8x.fluidstore.svg",
+          "/usr/share/icons/hicolor/symbolic/apps/fluidstore-symbolic.svg": "icons/linux/hicolor/symbolic/apps/io.github.lin8x.fluidstore-symbolic.svg"
+        }
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/icons/hicolor/16x16/apps/fluidstore.png": "icons/linux/hicolor/16x16/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/22x22/apps/fluidstore.png": "icons/linux/hicolor/22x22/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/24x24/apps/fluidstore.png": "icons/linux/hicolor/24x24/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/48x48/apps/fluidstore.png": "icons/linux/hicolor/48x48/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/64x64/apps/fluidstore.png": "icons/linux/hicolor/64x64/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/96x96/apps/fluidstore.png": "icons/linux/hicolor/96x96/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/256x256/apps/fluidstore.png": "icons/linux/hicolor/256x256/apps/io.github.lin8x.fluidstore.png",
+          "/usr/share/icons/hicolor/scalable/apps/fluidstore.svg": "icons/linux/hicolor/scalable/apps/io.github.lin8x.fluidstore.svg",
+          "/usr/share/icons/hicolor/symbolic/apps/fluidstore-symbolic.svg": "icons/linux/hicolor/symbolic/apps/io.github.lin8x.fluidstore-symbolic.svg"
+        }
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "PENDING-KEY-GENERATION",
+      "endpoints": [
+        "https://github.com/Lin8x/FluidStore/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

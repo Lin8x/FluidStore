@@ -40,7 +40,7 @@ impl App {
     pub fn call(&self, cmd: &str, a: &Value) -> Result<Value, Error> {
         match cmd {
             "about" => Ok(
-                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH }),
+                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "restart": cfg!(target_os = "linux") && std::path::Path::new("/run/reboot-required").exists() }),
             ),
             "sources" => Ok(self.sources()),
             "installed" => Ok(self.installed(a)),
@@ -72,6 +72,7 @@ impl App {
                     .act(&Action::Hold { id: text(a, "id").into(), on: a["on"].as_bool().unwrap_or(true) })?,
             ),
             "catalog" => self.catalog(text(a, "url")),
+            "read_catalog" => read_catalog(text(a, "text")),
             "stop" => {
                 if let Some(s) = self.stops.lock().unwrap().get(text(a, "job")) {
                     s.store(true, Ordering::Relaxed);
@@ -451,6 +452,7 @@ impl App {
             "install" => Action::Install { id, origin: text(a, "origin").into() },
             "update" => Action::Update { id },
             "update-all" => Action::UpdateAll,
+            "refresh" => Action::Refresh,
             "remove" => Action::Remove { id, purge: a["purge"].as_bool().unwrap_or(false) },
             _ => return Err(Error::Unsupported),
         })
@@ -475,7 +477,7 @@ impl App {
             }
         };
         self.stops.lock().unwrap().remove(&job);
-        if r.is_ok() {
+        if r.is_ok() && text(a, "action") != "refresh" {
             let what = match text(a, "action") {
                 "install" => "Installed",
                 "remove" => "Removed",

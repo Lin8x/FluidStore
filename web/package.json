@@ -1,0 +1,14 @@
+{
+  "name": "fluidstore-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/e2e.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "playwright-core": "1.63.0"
+  },
+  "packageManager": "pnpm@10.28.0"
+}

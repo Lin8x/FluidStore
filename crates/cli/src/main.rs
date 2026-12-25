@@ -14,6 +14,11 @@ const HELP: &str = "FluidStore: every app source from one place
   fluidstore update <source> <id>
   fluidstore update-all <source>
   fluidstore remove <source> <id> [--purge]
+  fluidstore refresh <source>             Get the newest package list
+  fluidstore hold | unhold <source> <id>  Keep an app on its version
+  fluidstore perms <flatpak id>           What a Flatpak may reach
+  fluidstore perm <flatpak id> <name> on|off
+  fluidstore remote <name> <address>      Add a Flatpak remote
 
   --yes       Do it. Without this, changes only show the command they would run.
   --json      Print the full answer as JSON.
@@ -37,10 +42,33 @@ fn main() {
     }
     let cmd = match w(0).as_str() {
         "" | "help" => return println!("{HELP}"),
-        "install" | "update" | "update-all" | "remove" => {
+        "install" | "update" | "update-all" | "remove" | "refresh" => {
             if has("--yes") { "run" } else { "plan" }.to_string()
         }
         "info" => "details".into(),
+        "perms" => {
+            args["id"] = json!(w(1));
+            "perms".into()
+        }
+        c @ ("hold" | "unhold" | "perm" | "remote") => {
+            if !has("--yes") {
+                return println!("This changes something. Add --yes to do it.");
+            }
+            match c {
+                "perm" => {
+                    args = json!({ "id": w(1), "key": w(2), "on": w(3) == "on" });
+                    "set_perm".into()
+                }
+                "remote" => {
+                    args = json!({ "name": w(1), "url": w(2) });
+                    "add_remote".into()
+                }
+                _ => {
+                    args["on"] = json!(c == "hold");
+                    "hold".into()
+                }
+            }
+        }
         c => c.to_string(),
     };
     let app = App::new(None);

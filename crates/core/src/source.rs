@@ -22,6 +22,7 @@ pub enum Can {
     Remove,
     Hold,
     Info,
+    Refresh,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -90,6 +91,7 @@ pub enum Action {
     Install { id: String, origin: String },
     Update { id: String },
     UpdateAll,
+    Refresh,
     Remove { id: String, purge: bool },
     Hold { id: String, on: bool },
 }

@@ -1,0 +1,200 @@
+//! FluidStore's window. The screens (web/app) run in the system webview and reach the engine
+//! (crates/core) through one command, `call`, plus `job` for changes that take a while.
+//! There is no background service: closing the window quits the app.
+
+mod icon;
+mod update;
+
+use fluidstore_core::app::App;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+type Engine = Arc<App>;
+
+/// Commands the window may use. `plan` and others stay out, so the list is the whole surface.
+const ALLOWED: &[&str] = &[
+    "about",
+    "sources",
+    "installed",
+    "updates",
+    "search",
+    "browse",
+    "pick",
+    "details",
+    "fluid",
+    "link",
+    "plan",
+    "open",
+    "perms",
+    "set_perm",
+    "reset_perms",
+    "remotes",
+    "add_remote",
+    "remove_remote",
+    "hold",
+    "catalog",
+    "read_catalog",
+    "stop",
+    "load",
+    "save",
+];
+
+#[tauri::command]
+async fn call(engine: State<'_, Engine>, cmd: String, args: Value) -> Result<Value, String> {
+    if !ALLOWED.contains(&cmd.as_str()) {
+        return Err("not allowed".into());
+    }
+    let e = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || e.call(&cmd, &args).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Starts a change and returns at once. Progress and the result arrive as "job" events.
+#[tauri::command]
+fn job(app: AppHandle, engine: State<'_, Engine>, args: Value) {
+    let e = engine.inner().clone();
+    std::thread::spawn(move || {
+        let id = args["job"].clone();
+        let mut last = (None, String::new());
+        let r = e.job(&args, &mut |p| {
+            // Only what changed: some tools print hundreds of lines a second.
+            if (p.percent, &p.step) != (last.0, &last.1) {
+                last = (p.percent, p.step.clone());
+                let _ = app.emit(
+                    "job",
+                    json!({ "job": id, "state": "running", "percent": p.percent, "step": p.step }),
+                );
+            }
+        });
+        let _ = app.emit(
+            "job",
+            match r {
+                Ok(v) => json!({ "job": id, "state": "done", "result": v }),
+                Err(e) => json!({ "job": id, "state": if e == fluidstore_core::source::Error::Stopped { "stopped" } else { "failed" }, "why": e.to_string() }),
+            },
+        );
+    });
+}
+
+/// Folders that hold app icons on Linux. Nothing else on the disk can be shown.
+fn icon_ok(p: &Path) -> bool {
+    let Ok(p) = p.canonicalize() else { return false };
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let mut roots: Vec<PathBuf> =
+        ["/usr/share", "/usr/local/share", "/var/lib/flatpak", "/var/lib/snapd", "/snap", "/opt"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+    roots.extend(fluidstore_core::desktop::data_home());
+    roots.extend(fluidstore_core::github::app_dir());
+    ["png", "svg"].contains(&ext)
+        && roots.iter().filter_map(|r| r.canonicalize().ok()).any(|r| p.starts_with(r))
+}
+
+/// A local app icon as a data address. An <img> never runs scripts inside an SVG.
+#[tauri::command]
+async fn app_icon(path: String) -> Result<String, String> {
+    use base64::Engine as _;
+    let p = PathBuf::from(&path);
+    if !icon_ok(&p) || std::fs::metadata(&p).map_or(true, |m| m.len() > 2 << 20) {
+        return Err("not an icon".into());
+    }
+    let b = std::fs::read(&p).map_err(|e| e.to_string())?;
+    let kind = if path.ends_with(".svg") { "svg+xml" } else { "png" };
+    Ok(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
+}
+
+#[tauri::command]
+fn open_url(app: AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Only web links can be opened.".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Saves text where the person chooses. False when they closed the window instead.
+#[tauri::command]
+async fn save_file(app: AppHandle, name: String, text: String) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let p = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_file_name(name).add_filter("JSON", &["json"]).blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(p) = p.and_then(|p| p.into_path().ok()) else { return Ok(false) };
+    std::fs::write(p, text).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// Reads a file the person chooses. Nothing when they closed the window instead.
+#[tauri::command]
+async fn open_file(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let p = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().add_filter("JSON", &["json"]).blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(p) = p.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    if std::fs::metadata(&p).map_or(0, |m| m.len()) > 8 << 20 {
+        return Err("That file is too big to be a setup or a catalog.".into());
+    }
+    std::fs::read_to_string(p).map(Some).map_err(|_| "That file isn't text.".into())
+}
+
+pub(crate) fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent(concat!("FluidStore/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(std::time::Duration::from_secs(12))
+        .build()
+        .unwrap_or_default()
+}
+
+pub fn run() {
+    // WebKitGTK's faster drawing path leaves the window empty with some graphics drivers.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            let file = app.path().app_data_dir().ok().map(|d| d.join("store.json"));
+            app.manage::<Engine>(Arc::new(App::new(file)));
+            update::finish_pending(app.handle());
+            icon::start(app.handle());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            call,
+            job,
+            app_icon,
+            open_url,
+            save_file,
+            open_file,
+            icon::set_window_icon,
+            update::install_info,
+            update::update_check,
+            update::update_install,
+            update::self_verify
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running FluidStore");
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_icons_can_be_read() {
+        for p in ["/etc/passwd", "/usr/share/../../etc/passwd", "/usr/share/dict/words", "/nope.png"] {
+            assert!(!super::icon_ok(std::path::Path::new(p)), "{p}");
+        }
+    }
+}
