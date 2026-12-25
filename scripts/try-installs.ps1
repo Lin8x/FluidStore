@@ -2,9 +2,9 @@
 $ErrorActionPreference = "Stop"
 if (-not $env:CI) { throw "This changes real apps, so it only runs in CI." }
 cargo build -q -p fluidstore-cli
-$F = "target/debug/fluidstore.exe"
+$Exe = "target/debug/fluidstore.exe"
 function Ok($m) { Write-Host "ok    $m" }
-function Run { & $F @args 2>$null; if ($LASTEXITCODE -ne 0) { & $F @args; throw "failed: $args" } }
+function Run { & $Exe @args 2>$null; if ($LASTEXITCODE -ne 0) { & $Exe @args; throw "failed: $args" } }
 function Has($src, $id) { ((Run installed --only $src --json | Out-String | ConvertFrom-Json).packages | Where-Object { $_.id -eq $id }).Count -gt 0 }
 Run sources
 $r = Run search 7zip --json | Out-String | ConvertFrom-Json

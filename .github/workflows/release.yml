@@ -4,7 +4,7 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      tag: { description: "Existing tag to build again, like v1.2.3", required: true }
+      tag: { description: "Existing tag to build again, like v1.2.3, or main to rehearse without publishing", required: true }
 permissions:
   contents: read
 env:
@@ -64,6 +64,7 @@ jobs:
   publish:
     name: Sign and publish
     needs: [desktop, smoke]
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
