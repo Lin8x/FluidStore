@@ -262,8 +262,13 @@ impl Cli {
                             vec![
                                 s(x, "id").into(),
                                 s(x, "name").into(),
-                                if x["admin"] == true {
-                                    "asks for your password".into()
+                                if x["admin"] == true && !run::is_root() {
+                                    if cfg!(windows) {
+                                        "needs an administrator"
+                                    } else {
+                                        "asks for your password"
+                                    }
+                                    .into()
                                 } else {
                                     String::new()
                                 },
@@ -762,7 +767,11 @@ impl Cli {
                     "{}",
                     dim(&format!(
                         "  {}{} {}",
-                        if p["admin"] == true && !run::is_root() { "sudo " } else { "" },
+                        if p["admin"] == true && cfg!(target_os = "linux") && !run::is_root() {
+                            "sudo "
+                        } else {
+                            ""
+                        },
                         s(&p, "program"),
                         args.join(" ")
                     ))
