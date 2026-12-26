@@ -1,0 +1,226 @@
+//! Android apps on Linux, through Waydroid. Waydroid runs a whole Android next to Linux and puts its
+//! apps in the app menu. On an X11 desktop it needs Weston, which gives it a window to draw in.
+use crate::desktop::{self, Menu};
+use crate::fdroid::{self, Apk};
+use crate::run::{Progress, Runner, Tell};
+use crate::source::{Error, Package, Plan};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime};
+
+const SOCKET: &str = "fluidstore-android";
+const SETUP: &str = include_str!("../../../scripts/setup-waydroid.sh");
+const SOON: Duration = Duration::from_secs(20);
+
+/// Android apps are only offered where Waydroid can run them.
+pub fn possible() -> bool {
+    cfg!(target_os = "linux")
+}
+
+fn wayland() -> bool {
+    std::env::var("WAYLAND_DISPLAY").is_ok_and(|w| !w.is_empty())
+}
+
+fn running(r: &dyn Runner) -> bool {
+    r.read(&Plan::new("waydroid", &["status"]), SOON)
+        .is_ok_and(|o| o.lines().any(|l| l.starts_with("Session:") && l.contains("RUNNING")))
+}
+
+pub fn ready(r: &dyn Runner) -> bool {
+    possible() && r.has("waydroid") && Path::new("/var/lib/waydroid/waydroid.cfg").exists()
+}
+
+/// Why it can't run yet, in the order things have to be fixed.
+pub fn state(r: &dyn Runner) -> Value {
+    let kernel = Path::new("/dev/binderfs").exists()
+        || Path::new("/dev/binder").exists()
+        || r.read(&Plan::new("modinfo", &["binder_linux"]), SOON).is_ok();
+    json!({
+        "possible": possible(), "ready": ready(r), "installed": r.has("waydroid"), "kernel": kernel,
+        "wayland": wayland(), "window": wayland() || r.has("weston"), "script": r.has("apt-get") && r.has("pkexec"),
+    })
+}
+
+/// Installs Waydroid and its Android on Debian and Ubuntu. The whole script travels with the command,
+/// so nothing on the disk can be swapped between the password and the start.
+pub fn setup() -> Plan {
+    Plan::new("bash", &["-c", SETUP, "setup-waydroid"]).admin()
+}
+
+/// Android as one screen in a window, or each app in a window of its own. X11 only has the first.
+fn start(r: &dyn Runner, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
+    if !ready(r) {
+        return Err(Error::Failed("Android isn't set up on this computer yet.".into()));
+    }
+    if running(r) {
+        return Ok(());
+    }
+    tell(Progress { percent: None, step: "Starting Android".into() });
+    if wayland() {
+        r.start(&Plan::new("waydroid", &["session", "start"]))?;
+    } else {
+        if !r.has("weston") {
+            return Err(Error::Failed("Your desktop uses X11, so Android also needs Weston. Install the package called weston, then try again.".into()));
+        }
+        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).ok_or(Error::Unsupported)?;
+        if !dir.join(SOCKET).exists() {
+            r.start(&Plan::new(
+                "weston",
+                &[
+                    "--backend=x11",
+                    &format!("--socket={SOCKET}"),
+                    "--width=1100",
+                    "--height=760",
+                    "--idle-time=0",
+                ],
+            ))?;
+            wait(stop, Duration::from_secs(15), || dir.join(SOCKET).exists())
+                .ok_or_else(|| Error::Failed("The window for Android didn't open.".into()))??;
+        }
+        r.start(&Plan::new(
+            "env",
+            &[
+                &format!("WAYLAND_DISPLAY={SOCKET}"),
+                "XDG_SESSION_TYPE=wayland",
+                "waydroid",
+                "session",
+                "start",
+            ],
+        ))?;
+    }
+    wait(stop, Duration::from_secs(150), || !list(r).is_empty()).ok_or_else(|| {
+        Error::Failed(
+            "Android didn't start in time. Restart your computer once after setting it up, then try again."
+                .into(),
+        )
+    })??;
+    Ok(())
+}
+
+/// Asks again and again until it is true, the time is up (nothing) or the person stops it.
+fn wait(stop: &AtomicBool, most: Duration, mut done: impl FnMut() -> bool) -> Option<Result<(), Error>> {
+    let t = Instant::now();
+    while t.elapsed() < most {
+        if stop.load(Ordering::Relaxed) {
+            return Some(Err(Error::Stopped));
+        }
+        if done() {
+            return Some(Ok(()));
+        }
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    None
+}
+
+/// Package names Android has right now. Empty while it is starting.
+fn list(r: &dyn Runner) -> Vec<String> {
+    let o = r.read(&Plan::new("waydroid", &["app", "list"]), SOON).unwrap_or_default();
+    o.lines().filter_map(|l| l.strip_prefix("packageName: ")).map(|l| l.trim().to_string()).collect()
+}
+
+fn entry(id: &str) -> Option<PathBuf> {
+    Some(desktop::data_home()?.join("applications").join(format!("waydroid.{id}.desktop")))
+}
+
+fn changed(id: &str) -> Option<SystemTime> {
+    std::fs::metadata(entry(id)?).ok()?.modified().ok()
+}
+
+/// Android apps in the app menu. Their versions are the ones FluidStore wrote down when it installed them.
+pub fn here(menu: &Menu, apps: &[Apk], saved: &Value) -> Vec<Package> {
+    let l = menu.entries.iter().filter(|e| !e.hidden);
+    let l = l.filter_map(|e| {
+        Some((e, e.path.file_name()?.to_str()?.strip_prefix("waydroid.")?.strip_suffix(".desktop")?))
+    });
+    l.map(|(e, id)| {
+        let a = apps.iter().find(|a| a.id == id);
+        let base = a.map(fdroid::package).unwrap_or(Package {
+            source: "fdroid".into(),
+            id: id.into(),
+            name: e.name.clone(),
+            what: "android".into(),
+            icon: menu.icon(&e.icon),
+            ..Default::default()
+        });
+        Package {
+            version: note(saved, id).and_then(|n| n["version"].as_str()).unwrap_or("").into(),
+            opens: true,
+            ..base
+        }
+    })
+    .collect()
+}
+
+fn note<'a>(saved: &'a Value, id: &str) -> Option<&'a Value> {
+    saved.as_array()?.iter().find(|x| x["android"] == id)
+}
+
+pub fn updates(here: &[Package], apps: &[Apk], saved: &Value) -> Vec<Package> {
+    let l = here.iter().filter_map(|p| {
+        let a = apps.iter().find(|a| a.id == p.id)?;
+        // The number decides: two versions can carry the same name.
+        (a.number > note(saved, &p.id)?["number"].as_u64()?)
+            .then(|| Package { new_version: a.version.clone(), ..p.clone() })
+    });
+    l.collect()
+}
+
+/// Installs or updates one app, and says what to remember about it.
+pub fn install(r: &dyn Runner, a: &Apk, dir: &Path, tell: Tell, stop: &AtomicBool) -> Result<Value, Error> {
+    start(r, tell, stop)?;
+    let file = dir.join(format!("{}.apk", a.id));
+    std::fs::create_dir_all(dir).map_err(|e| Error::Failed(e.to_string()))?;
+    let done = r.download(&a.file, &file, tell, stop).and_then(|got| {
+        if got != a.sha256 {
+            return Err(Error::Failed(
+                "The download doesn't match what the catalog says, so it was thrown away.".into(),
+            ));
+        }
+        tell(Progress { percent: Some(100), step: "Installing in Android".into() });
+        let before = changed(&a.id);
+        let had = list(r).contains(&a.id);
+        r.read(
+            &Plan::new("waydroid", &["app", "install", &file.to_string_lossy()]),
+            Duration::from_secs(120),
+        )?;
+        // Waydroid returns before Android is done, and doesn't say when Android refuses.
+        let ok = wait(stop, Duration::from_secs(90), || {
+            if had {
+                changed(&a.id) != before
+            } else {
+                list(r).contains(&a.id)
+            }
+        });
+        ok.unwrap_or_else(|| {
+            Err(Error::Failed(if had {
+                "Android didn't take the update. If this app came from somewhere else, remove it first."
+                    .into()
+            } else {
+                "Android didn't accept this app.".into()
+            }))
+        })
+    });
+    let _ = std::fs::remove_file(&file);
+    done.map(|_| json!({ "android": a.id, "version": a.version, "number": a.number }))
+}
+
+pub fn remove(r: &dyn Runner, id: &str, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
+    let id = crate::source::check_id(id)?;
+    start(r, tell, stop)?;
+    r.read(&Plan::new("waydroid", &["app", "remove", id]), Duration::from_secs(60))?;
+    wait(stop, Duration::from_secs(30), || !list(r).iter().any(|x| x == id)).unwrap_or_else(|| {
+        Err(Error::Failed("Android didn't remove it. Some apps are part of Android itself.".into()))
+    })
+}
+
+pub fn open(r: &dyn Runner, id: &str) -> Result<(), Error> {
+    let id = crate::source::check_id(id)?;
+    start(r, &mut |_| {}, &AtomicBool::new(false))?;
+    r.read(&Plan::new("waydroid", &["app", "launch", id]), Duration::from_secs(60)).map(|_| ())
+}
+
+/// Closes Android and, on X11, its window.
+pub fn close(r: &dyn Runner) -> Result<(), Error> {
+    r.read(&Plan::new("waydroid", &["session", "stop"]), Duration::from_secs(60)).map(|_| ())
+}

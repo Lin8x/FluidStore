@@ -40,7 +40,9 @@ pub fn plain(name: &str) -> String {
 
 /// Anyone can publish here under any name. A website is also never the same thing as an app.
 pub fn open_to_all(source: &str) -> bool {
-    source == "web" || sources::get(source).is_some_and(|s| matches!(s.kind(), Kind::Dev | Kind::Servers))
+    source == "web"
+        || source == "fdroid"
+        || sources::get(source).is_some_and(|s| matches!(s.kind(), Kind::Dev | Kind::Servers))
 }
 
 pub fn merge(all: Vec<Package>) -> Vec<Merged> {

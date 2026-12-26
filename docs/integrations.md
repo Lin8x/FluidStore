@@ -103,6 +103,7 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
+| Android apps on Linux | Linux | Free Android apps from F-Droid and IzzyOnDroid, in Android next to Linux (Waydroid). | Being tested |
 | Web apps | Linux, Windows, Android | Turn any website into an app with its own window and icon. | Works on Linux and Windows with Chrome, Chromium, Edge, Brave or Vivaldi |
 
 ## Containers and servers
@@ -128,5 +129,5 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
   FluidStore shows and launches what you have.
 * **Android** asks you to confirm installs unless Shizuku is set up.
 * **macOS and iOS** aren't planned for now.
-* **Android apps on Linux** need Waydroid, which runs Android in a container and needs a Wayland session.
-  This is planned.
+* **Android apps on Linux** need Waydroid and a kernel with binder. On X11 they open in one window;
+  on Wayland each app can have its own. The catalogs are checked through HTTPS and their own hashes.

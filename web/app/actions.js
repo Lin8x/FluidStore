@@ -2,7 +2,7 @@
 "use strict";
 (() => {
   const { T, $, app, root, invoke, call, esc, S, REG, keyOf, card, src, enabled, active, rank, own, best, updOf, render } = FS;
-  const cur = () => S.stack[S.stack.length - 1], word = { install: "Getting", update: "Updating", remove: "Removing", "update-all": "Updating", refresh: "Refreshing" };
+  const cur = () => S.stack[S.stack.length - 1], word = { setup: "Setting up", install: "Getting", update: "Updating", remove: "Removing", "update-all": "Updating", refresh: "Refreshing" };
 
   // ---- messages ----
   let tt, undoFn = null;
@@ -37,7 +37,7 @@
   /** Shows the result right away. The full look through every source follows a moment later. */
   function settle(j, c, r) {
     const p = c.from.find((p) => p.source === j.source && p.id === j.id), k = keyOf(p), u = updOf(p);
-    if (j.action === "install") FS.setInstalled([...(S.inst || []).filter((x) => keyOf(x) !== k), { ...p, name: c.name, type: c.type, icon: p.icon || c.icon, version: r?.version || p.version || "", opens: ["fluid", "link", "web"].includes(p.source) || (S.about.os === "windows" && c.type !== "cli") || p.source === "flatpak" }]);
+    if (j.action === "install") FS.setInstalled([...(S.inst || []).filter((x) => keyOf(x) !== k), { ...p, name: c.name, type: c.type, icon: p.icon || c.icon, version: r?.version || p.version || "", opens: ["fluid", "link", "web", "fdroid"].includes(p.source) || (S.about.os === "windows" && c.type !== "cli") || p.source === "flatpak" }]);
     if (j.action === "remove") FS.setInstalled((S.inst || []).filter((x) => keyOf(x) !== k));
     if (u) { S.upd = S.upd.filter((x) => keyOf(x) !== k); if (j.action === "update" && S.instMap[k]) S.instMap[k].version = r?.version || u.new_version; }
     if (p.source === "fluid" && S.fluid) { const f = S.fluid.find((x) => x.app.id === p.id); if (f) { f.installed = j.action !== "remove"; f.update = false; if (f.installed) f.app.version = r?.version || f.app.new_version; else f.app.version = ""; } }
@@ -55,6 +55,7 @@
   // ---- moving around ----
   const need = { today: ["popular", "trending", "recently-added", "game", "office"], apps: ["popular", "recently-updated"], games: ["game"] };
   async function loadFor(e) {
+    if (e.v === "android") { const had = S.droid; await FS.loadDroid(); if (cur().v === "android") render(1); if (S.droid?.ready && !S.droid.apps && !had?.asked) { S.droid.asked = 1; A.droidlist(); } }
     if (e.v === "web" && !S.lists.web) { S.lists.web = { l: (await call("web").catch(() => [])).map((p) => Object.assign(card(p), { cat: p.cat })), page: 1, end: true }; if (cur().v === "web") render(1); }
     const names = need[e.v] || (e.v === "list" ? [e.id] : []);
     if (e.v === "today" && !S.pick) { const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; call("pick", { day }).then((v) => { if (v.id) { S.pick = card({ ...v, from: [{ source: v.source, id: v.id, origin: v.origin, name: v.name, summary: v.summary, type: v.type, icon: v.icon }] }); S.page[S.pick.key] = { v }; if (cur().v === "today") render(1); } }).catch(() => {}); }
@@ -68,7 +69,7 @@
     if (!S.page[c.key]) { const v = await call("details", { source: p.source, id: p.id, origin: p.origin || "", flathub: c.flathub || "" }).catch((e) => ({ err: String(e) })); S.page[c.key] = { v: v.err ? {} : v, why: v.err && !/can't do that/.test(v.err) ? v.err : "" }; if (v.name && ["app", "game"].includes(v.type) && c.type === "package") c.type = v.type; c.dev ||= v.dev || ""; if (cur().id === c.key) render(1); }
     S.page[c.key].full = true;
     // The same app may be in other sources too. That takes a search, so it comes after the page.
-    if (["app", "game"].includes(c.type) && !c.searched && !["link", "web"].includes(p.source)) { c.searched = true; S.copies = c.key; if (cur().id === c.key) render(1); const r = await call("search", { q: c.name, only: active() }).catch(() => null); if (r) for (const x of r.results) if (FS.plain(x.name) === FS.plain(c.name) && ["app", "game", "package"].includes(x.type)) for (const q of x.from) if (!c.from.some((y) => keyOf(y) === keyOf(q))) c.from.push(q); S.copies = ""; if (cur().id === c.key && !S.sheet) render(1); }
+    if (["app", "game"].includes(c.type) && !c.searched && !["link", "web", "fdroid"].includes(p.source)) { c.searched = true; S.copies = c.key; if (cur().id === c.key) render(1); const r = await call("search", { q: c.name, only: active() }).catch(() => null); if (r) for (const x of r.results) if (FS.plain(x.name) === FS.plain(c.name) && ["app", "game", "package"].includes(x.type)) for (const q of x.from) if (!c.from.some((y) => keyOf(y) === keyOf(q))) c.from.push(q); S.copies = ""; if (cur().id === c.key && !S.sheet) render(1); }
   }
   async function loadPerms(k) { const id = S.instMap[k]?.id; S.perms = { id: "" }; try { S.perms = { id, l: await call("perms", { id }) }; } catch (e) { S.perms = { id, why: String(e) }; } render(1); }
   const remotes = async () => { if (src("flatpak").ready) S.remotes = await call("remotes").catch(() => S.remotes || []); };
@@ -83,7 +84,7 @@
   const theme = () => { const t = S.set.theme === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : S.set.theme; root.classList.toggle("dark", t !== "light"); root.classList.toggle("black", t === "black"); const c = { purple: ["#6a3fe0", "#b79dff"], green: ["#117a3d", "#6fdc98"], orange: ["#b34a00", "#ffa861"], pink: ["#c02569", "#ff94bd"] }[S.set.accent]; c ? root.style.setProperty("--acc", c[t === "light" ? 0 : 1]) : root.style.removeProperty("--acc"); };
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", theme);
   async function reload() { S.lists = {}; S.pick = null; S.online = true; render(1); await loadFor(cur()); }
-  async function checkAll() { S.upd = null; render(1); ft = 0; await refluid(); await FS.loadInstalled(); await FS.loadUpdates(); S.set.checked = Date.now() / 1000; FS.save(); render(1); }
+  async function checkAll() { S.upd = null; render(1); ft = 0; await refluid(); await FS.loadInstalled(); await FS.loadUpdates(); if (S.droid?.apps) await run("refresh", { source: "fdroid", name: "Android apps" }).then(() => FS.loadUpdates()); S.set.checked = Date.now() / 1000; FS.save(); render(1); }
   async function selfCheck() { S.self = await invoke("update_check", { channel: "stable" }).catch((e) => ({ error: String(e) })); }
   const list = (v) => v.split("|").map((k) => REG[k]).filter(Boolean);
 
@@ -108,6 +109,8 @@
     rmremote: (n) => { const r = S.remotes.find((x) => x.name === n); call("remove_remote", { name: n, user: r?.user }).then(remotes).then(() => { toast(`${n} was removed`, () => call("add_remote", { name: n, url: r.url }).then(remotes).then(() => render(1)).catch(oops)); render(1); }).catch(oops); }, remotego: () => { const name = $("#rn").value.trim(), url = $("#ru").value.trim(); call("add_remote", { name, url }).then(remotes).then(() => { S.sheet = null; toast(`${name} was added`); render(1); }).catch((e) => { S.f.rw = String(e); render(1); }); },
     look: async (v) => { if (v) { S.sheet = "addlink"; S.f.al = v; } else S.f.al = $("#al").value; S.look = { busy: 1 }; render(1); try { S.look = { v: await call("link", { url: S.f.al }) }; } catch (e) { S.look = { why: String(e) }; } if (S.sheet === "addlink") render(1); },
     addgo: () => { const v = S.look.v, c = card({ source: "link", id: v.repo, name: v.name, type: "app", version: v.version }); S.sheet = null; go({ v: "app", id: c.key }); run("install", c.from[0], c); },
+    dg: async (v) => { S.f.dg = v; S.f.dn = 0; render(1); $(".main", app).scrollTop = 0; if (v && !S.droid.groups.find((x) => x.group === v)?.full) { await FS.loadDroid(v); render(1); } }, dmore: () => { S.f.dn = (S.f.dn || 90) + 120; render(1); }, droidclose: () => call("android_close").then(() => toast("Android is closed")).catch(oops),
+    droidjob: async (action) => { S.droidWhy = ""; const r = run(action, { source: "fdroid", name: "Android" }); render(1); const x = await r; if (x === "failed") S.droidWhy = S.updFail?.[1] || ""; S.updFail = null; await FS.loadDroid(); render(1); return x; }, droidlist: () => A.droidjob("refresh"), droidsetup: async () => { if (await A.droidjob("setup") === "done" && S.droid.ready) A.droidlist(); },
     wc: (v) => { S.f.wc = v; render(1); }, webgo: () => { let u = $("#wu").value.trim(); if (!/^\w+:\/\//.test(u)) u = "https://" + u; let h; try { const x = new URL(u); if (x.protocol !== "https:" || !x.hostname.includes(".")) throw 0; h = x; } catch { S.f.ww = "Type a secure web address, such as https://example.org"; return render(1); } if (!S.about.browser) { S.f.ww = "This needs Chrome, Chromium, Edge, Brave or Vivaldi on this computer."; return render(1); } const n = $("#wn").value.trim() || h.hostname.replace(/^www\./, ""), c = card({ source: "web", id: h.href, name: n, type: "web", icon: "web:1062e6", summary: h.hostname }); S.sheet = null; go({ v: "app", id: c.key }); run("install", c.from[0], c); },
     lty: (v) => { S.f.ty = v; render(1); }, stype: (v) => { S.ty = v; draw(); }, sclear: () => { S.ty = ""; S.sf = {}; draw(); }, clearf: () => { S.f = {}; render(1); }, try: (q) => { S.q = q; S.ty = ""; S.sf = {}; S.sheet = null; if (cur().v !== "search") go({ v: "search" }, "search"); render(1); search(); },
     selmode: () => { S.sel = S.sel ? null : []; render(1); }, pick: (k) => { S.sel = S.sel.includes(k) ? S.sel.filter((x) => x !== k) : [...S.sel, k]; render(1); }, selall: () => { S.sel = FS.data(FS.page()).map((c) => c.key); render(1); },
@@ -160,7 +163,7 @@
     Object.assign(S.set, d.settings || {}); S.history = d.history || []; S.cats = d.catalogs || []; S.about = a; S.sources = s; S.first = !S.set.seen; theme(); render(); app.focus();
     if (S.set.news && S.set.news !== a.version && !S.first) call("details", { source: "link", id: "Lin8x/FluidStore" }).then((v) => { if (v.version === a.version && v.releases[0].text) { S.news = v.releases[0].text.replace(/^#+ /gm, "").replace(/\*\*/g, ""); S.sheet = "news"; render(1); } }).catch(() => {}); if (S.set.news !== a.version) { S.set.news = a.version; FS.save(); }
     const due = S.set.daily && Date.now() / 1000 - S.set.checked > 86400 * (.8 + Math.random() * .2);
-    await Promise.all([loadFor(cur()), FS.loadFluid(false).then(FS.loadInstalled).then(() => render(1)), remotes()]); render(1);
-    ft = Date.now(); await Promise.all([FS.loadFluid(true), FS.loadUpdates()]); if (due) { S.set.checked = Date.now() / 1000; FS.save(); await selfCheck(); } if (!S.sheet) render(1);
+    await Promise.all([loadFor(cur()), FS.loadDroid(), FS.loadFluid(false).then(FS.loadInstalled).then(() => render(1)), remotes()]); render(1);
+    ft = Date.now(); await Promise.all([FS.loadFluid(true), FS.loadUpdates()]); if (due) { if (S.droid?.ready && S.droid.apps) await run("refresh", { source: "fdroid", name: "Android apps" }).then(() => FS.loadUpdates()); S.set.checked = Date.now() / 1000; FS.save(); await selfCheck(); } if (!S.sheet) render(1);
   })();
 })();

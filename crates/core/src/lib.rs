@@ -3,10 +3,12 @@
 //! Every source is a [`source::Source`]: it says what it can do, which command to run, and how to
 //! read the answer. It never runs anything itself, so each one is tested with made-up output in the
 //! tool's layout.
+pub mod android;
 pub mod app;
 pub mod assets;
 pub mod catalog;
 pub mod desktop;
+pub mod fdroid;
 pub mod flatpak;
 pub mod fluid;
 pub mod github;

@@ -4,7 +4,9 @@ use crate::desktop::Menu;
 use crate::run::{Progress, Runner, System};
 use crate::source::{Action, Can, Error, Package, Plan, Query, Source};
 use crate::store::Store;
-use crate::{assets, catalog, desktop, flatpak, fluid, github, info, merge, sources, version, web};
+use crate::{
+    android, assets, catalog, desktop, fdroid, flatpak, fluid, github, info, merge, sources, version, web,
+};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -19,6 +21,9 @@ pub struct App {
     /// One change at a time per tool: two copies of a package manager would block each other.
     busy: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     stops: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Where big lists are kept, and the Android catalog once it has been read.
+    cache: Option<PathBuf>,
+    apks: Mutex<Option<Arc<Vec<fdroid::Apk>>>>,
 }
 
 const WAIT: Duration = Duration::from_secs(90);
@@ -34,7 +39,16 @@ impl App {
     }
 
     pub fn with(runner: Box<dyn Runner>, dirs: Vec<PathBuf>, file: Option<PathBuf>) -> Self {
-        App { runner, dirs, store: Store::open(file), busy: Default::default(), stops: Default::default() }
+        let cache = file.as_ref().and_then(|f| f.parent()).map(|d| d.join("cache"));
+        App {
+            runner,
+            dirs,
+            store: Store::open(file),
+            cache,
+            apks: Default::default(),
+            busy: Default::default(),
+            stops: Default::default(),
+        }
     }
 
     pub fn call(&self, cmd: &str, a: &Value) -> Result<Value, Error> {
@@ -62,6 +76,14 @@ impl App {
                     v
                 })
                 .collect::<Vec<_>>())),
+            "android" => {
+                let mut v = android::state(&*self.runner);
+                let l = self.apks();
+                v["apps"] = json!(l.len());
+                v["groups"] = fdroid::browse(&l, text(a, "group"), 6);
+                Ok(v)
+            }
+            "android_close" => android::close(&*self.runner).map(|_| Value::Null),
             "link" => self.link(text(a, "url")),
             "plan" => Ok(json!(self.plan(a)?)),
             "open" => self.open(a),
@@ -196,6 +218,7 @@ impl App {
         self.describe(&mut l);
         l.extend(self.links_here().into_iter().map(|x| x.0));
         l.extend(web::here(&Menu::read(&self.dirs), &self.store.get("links")));
+        l.extend(self.androids());
         problems.retain(|p| p["why"] != "This source can't do that.");
         json!({ "packages": l, "problems": problems })
     }
@@ -209,6 +232,7 @@ impl App {
             !held.iter().any(|h| h.source == p.source && h.id.split(':').next() == p.id.split(':').next())
         });
         self.describe(&mut l);
+        l.extend(android::updates(&self.androids(), &self.apks(), &self.store.get("links")));
         for (mut p, repo) in self.links_here() {
             match github::latest(&*self.runner, &repo) {
                 Ok(r) if version::newer(&r.version, &p.version) => {
@@ -268,6 +292,11 @@ impl App {
         if a["only"].as_array().is_none_or(|o| o.iter().any(|x| x == "web")) {
             l.extend(web::search(q));
         }
+        if android::ready(&*self.runner)
+            && a["only"].as_array().is_none_or(|o| o.iter().any(|x| x == "fdroid"))
+        {
+            l.extend(fdroid::search(&self.apks(), q));
+        }
         let mut m = merge::merge(l);
         // The same app from a package manager borrows the catalog's icon, words and type.
         let by: HashMap<String, &Value> = cards.iter().map(|c| (merge::plain(text(c, "name")), c)).collect();
@@ -312,6 +341,11 @@ impl App {
             return Ok(
                 json!({ "text": format!("Opens {} in a window of its own, with its own icon in your app menu. It's the website itself, so there is nothing to update, and you sign in like in a browser.", web::host(&u)), "home": u }),
             );
+        }
+        if src == "fdroid" {
+            return self.apks().iter().find(|a| a.id == id).map(fdroid::details).ok_or_else(|| {
+                Error::Failed("The Android catalogs don't have this app, so there is no description.".into())
+            });
         }
         if src == "fluid" || src == "link" {
             let repo = fluid::get(id)
@@ -495,6 +529,8 @@ impl App {
                 Err(Error::Stopped)
             } else if src == "web" {
                 self.website(a)
+            } else if src == "fdroid" {
+                self.android(a, tell, &stop)
             } else if src == "fluid" || src == "link" {
                 self.release(a, tell, &stop)
             } else {
@@ -505,7 +541,7 @@ impl App {
             }
         };
         self.stops.lock().unwrap().remove(&job);
-        if r.is_ok() && text(a, "action") != "refresh" {
+        if r.is_ok() && !["refresh", "setup"].contains(&text(a, "action")) {
             let what = match text(a, "action") {
                 "install" => "Installed",
                 "remove" => "Removed",
@@ -515,6 +551,64 @@ impl App {
             self.store.note(what, &src, &id, name);
         }
         r
+    }
+
+    /// The Android catalogs, read from the disk the first time someone asks.
+    fn apks(&self) -> Arc<Vec<fdroid::Apk>> {
+        let mut g = self.apks.lock().unwrap();
+        g.get_or_insert_with(|| {
+            Arc::new(
+                self.cache
+                    .as_ref()
+                    .filter(|_| android::possible())
+                    .map(|d| fdroid::load(d))
+                    .unwrap_or_default(),
+            )
+        })
+        .clone()
+    }
+
+    fn androids(&self) -> Vec<Package> {
+        if !android::ready(&*self.runner) {
+            return vec![];
+        }
+        android::here(&Menu::read(&self.dirs), &self.apks(), &self.store.get("links"))
+    }
+
+    fn android(&self, a: &Value, tell: &mut dyn FnMut(Progress), stop: &AtomicBool) -> Result<Value, Error> {
+        let (id, dir) =
+            (text(a, "id"), self.cache.clone().unwrap_or_else(|| std::env::temp_dir().join("fluidstore")));
+        let note = |new: Option<Value>| {
+            let _ = self.store.change("links", |l| {
+                if let Some(l) = l.as_array_mut() {
+                    l.retain(|x| x["android"] != id);
+                    l.extend(new);
+                }
+            });
+        };
+        match text(a, "action") {
+            "setup" => self.runner.change(&android::setup(), tell, stop)?,
+            "refresh" => {
+                if fdroid::refresh(&*self.runner, &dir, tell, stop)? {
+                    *self.apks.lock().unwrap() = None;
+                }
+            }
+            "install" | "update" => {
+                let l = self.apks();
+                let app = l.iter().find(|x| x.id == id).ok_or_else(|| {
+                    Error::Failed("This app isn't in the Android catalogs any more.".into())
+                })?;
+                let n = android::install(&*self.runner, app, &dir, tell, stop)?;
+                note(Some(n));
+                return Ok(json!({ "version": app.version }));
+            }
+            "remove" => {
+                android::remove(&*self.runner, id, tell, stop)?;
+                note(None);
+            }
+            _ => return Err(Error::Unsupported),
+        }
+        Ok(Value::Null)
     }
 
     /// Package managers refuse to remove something that is held, and Chocolatey doesn't even say so.
@@ -625,6 +719,9 @@ impl App {
         if cfg!(windows) {
             return fluid::open_windows(fluid::get(id).map_or(name, |f| f.name)).map(|_| Value::Null);
         }
+        if src == "fdroid" {
+            return android::open(&*self.runner, id).map(|_| Value::Null);
+        }
         let menu = Menu::read(&self.dirs);
         let e = match src {
             "fluid" => fluid::get(id).and_then(|f| fluid::here(f, &menu)).and_then(|h| h.entry),
@@ -673,7 +770,7 @@ fn uninstall_windows(cmd: &str) -> Result<(), Error> {
 pub fn read_catalog(t: &str) -> Result<Value, Error> {
     let bad = || Error::Failed("That isn't a FluidStore catalog.".into());
     let v: Value = serde_json::from_str(t).map_err(|_| bad())?;
-    let known = |s: &str| s == "fluid" || s == "link" || s == "web" || sources::get(s).is_some();
+    let known = |s: &str| ["fluid", "link", "web", "fdroid"].contains(&s) || sources::get(s).is_some();
     let apps: Vec<Package> = v["apps"]
         .as_array()
         .ok_or_else(bad)?
@@ -747,6 +844,10 @@ mod tests {
         }
         fn change(&self, p: &Plan, tell: Tell, _: &AtomicBool) -> Result<(), Error> {
             tell(Progress { percent: Some(50), step: "Working".into() });
+            self.1.lock().unwrap().push(p.clone());
+            Ok(())
+        }
+        fn start(&self, p: &Plan) -> Result<(), Error> {
             self.1.lock().unwrap().push(p.clone());
             Ok(())
         }

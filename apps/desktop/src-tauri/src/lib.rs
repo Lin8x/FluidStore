@@ -25,6 +25,8 @@ const ALLOWED: &[&str] = &[
     "details",
     "fluid",
     "web",
+    "android",
+    "android_close",
     "link",
     "plan",
     "open",

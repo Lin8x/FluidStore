@@ -21,6 +21,8 @@ pub trait Runner: Send + Sync {
     fn read(&self, plan: &Plan, timeout: Duration) -> Result<String, Error>;
     /// Runs a change, with the system's permission prompt when it needs one.
     fn change(&self, plan: &Plan, tell: Tell, stop: &AtomicBool) -> Result<(), Error>;
+    /// Starts something that keeps running on its own.
+    fn start(&self, plan: &Plan) -> Result<(), Error>;
     fn fetch(&self, url: &str, post: Option<&str>) -> Result<String, Error>;
     /// Saves a web address to a file and returns its SHA-256.
     fn download(&self, url: &str, to: &Path, tell: Tell, stop: &AtomicBool) -> Result<String, Error>;
@@ -271,6 +273,10 @@ impl Runner for System {
                 }))
             }
         }
+    }
+
+    fn start(&self, plan: &Plan) -> Result<(), Error> {
+        crate::desktop::start(&std::iter::once(&plan.program).chain(&plan.args).cloned().collect::<Vec<_>>())
     }
 
     fn fetch(&self, url: &str, post: Option<&str>) -> Result<String, Error> {
