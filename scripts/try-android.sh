@@ -11,7 +11,7 @@ sudo apt-get update -q; sudo apt-get install -yq xvfb imagemagick dbus-x11 openb
 sudo modprobe binder_linux
 sudo scripts/setup-waydroid.sh; ok "set up Waydroid"
 # This machine has no graphics card, so Android draws with the processor.
-printf '\n[properties]\nro.hardware.gralloc=default\nro.hardware.egl=swiftshader\n' | sudo tee -a /var/lib/waydroid/waydroid.cfg >/dev/null
+sudo sed -i '/^\[properties\]/a ro.hardware.gralloc = default\nro.hardware.egl = swiftshader' /var/lib/waydroid/waydroid.cfg; sudo cat /var/lib/waydroid/waydroid.cfg
 sudo waydroid upgrade -o || true
 sudo systemctl restart waydroid-container; sleep 3
 
