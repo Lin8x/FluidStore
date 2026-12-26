@@ -65,10 +65,14 @@ fn service(exe: &Path) -> String {
 }
 
 fn timer(every: u64) -> String {
-    format!("[Unit]\nDescription=FluidStore looks for app updates every {every} hours\n\n[Timer]\nOnStartupSec=10min\nOnUnitActiveSec={every}h\nRandomizedDelaySec=5min\n\n[Install]\nWantedBy=timers.target\n")
+    format!("[Unit]\nDescription=FluidStore looks for app updates every {every} hours\n\n[Timer]\nOnActiveSec=10min\nOnStartupSec=10min\nOnUnitActiveSec={every}h\nRandomizedDelaySec=5min\n\n[Install]\nWantedBy=timers.target\n")
 }
 
 fn units() -> Option<PathBuf> {
+    // As root it works for the whole computer, whoever is signed in.
+    if crate::run::is_root() {
+        return Some("/etc/systemd/system".into());
+    }
     let c = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
     Some(c.or_else(|| desktop::home().map(|h| h.join(".config")))?.join("systemd/user"))
 }
@@ -107,7 +111,8 @@ pub fn schedule(r: &dyn Runner, on: bool, every: u64) -> Result<(), Error> {
     }
     let dir = units().ok_or(Error::Unsupported)?;
     let (s, t) = (dir.join(format!("{UNIT}.service")), dir.join(format!("{UNIT}.timer")));
-    let ctl = |a: &[&str]| r.read(&Plan::new("systemctl", &[&["--user"], a].concat()), SOON);
+    let user: &[&str] = if crate::run::is_root() { &["--system"] } else { &["--user"] };
+    let ctl = |a: &[&str]| r.read(&Plan::new("systemctl", &[user, a].concat()), SOON);
     if !on {
         if t.exists() {
             let _ = ctl(&["disable", "--now", &format!("{UNIT}.timer")]);

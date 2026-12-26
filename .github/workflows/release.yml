@@ -61,6 +61,36 @@ jobs:
           if ($p.HasExited) { throw "It stopped by itself with $($p.ExitCode)" }
           if (-not (Test-Path "$env:APPDATA/io.github.lin8x.fluidstore/store.json")) { throw "The window never saved its settings, so the screens didn't start" }
           Stop-Process $p
+  cli:
+    name: Build (command line, ${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { name: linux-aarch64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { name: windows-x64, os: windows-2022, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ env.TAG }}" }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      # No system libraries inside, so one file runs on every distribution, however old.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - shell: bash
+        run: |
+          cargo build --release -p fluidstore-cli --target ${{ matrix.target }}
+          e=""; [ "$RUNNER_OS" = Windows ] && e=.exe
+          mkdir -p dist && cp "target/${{ matrix.target }}/release/fluidstore$e" "dist/fluidstore-cli-${{ matrix.name }}$e"
+          "dist/fluidstore-cli-${{ matrix.name }}$e" version
+      - if: matrix.name == 'linux-x86_64'
+        name: It runs on small and old systems
+        run: for i in alpine:3 debian:11-slim almalinux:8; do docker run --rm -v "$PWD/dist:/d:ro" "$i" /d/fluidstore-cli-linux-x86_64 sources; done
+      - uses: actions/upload-artifact@v4
+        with: { name: "dist-cli-${{ matrix.name }}", path: dist/ }
   android:
     name: Build (android)
     runs-on: ubuntu-24.04
@@ -88,7 +118,7 @@ jobs:
         with: { name: dist-android, path: dist/ }
   publish:
     name: Sign and publish
-    needs: [desktop, smoke, android]
+    needs: [desktop, smoke, cli, android]
     if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 20

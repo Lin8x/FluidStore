@@ -36,6 +36,34 @@ pub trait Runner: Send + Sync {
 pub struct System {
     web: ureq::Agent,
     github: std::sync::Mutex<String>,
+    /// Someone types in a terminal: ask for the password there, not in a window.
+    terminal: bool,
+}
+
+impl System {
+    pub fn in_terminal() -> Self {
+        System { terminal: true, ..Self::default() }
+    }
+}
+
+/// What gives a command administrator rights in a terminal.
+fn sudo() -> Option<&'static str> {
+    ["sudo", "doas"].into_iter().find(|p| find(p).is_some())
+}
+
+/// Asks for the password in the terminal before anything starts, so it isn't asked halfway.
+pub fn unlock() -> Result<(), String> {
+    if is_root() || !cfg!(target_os = "linux") {
+        return Ok(());
+    }
+    match sudo() {
+        Some("sudo") => {
+            let ok = Command::new("sudo").arg("-v").status().is_ok_and(|s| s.success());
+            ok.then_some(()).ok_or_else(|| "Permission wasn't given, so nothing changed.".into())
+        }
+        Some(_) => Ok(()),
+        None => Err("This needs an administrator, and there is no sudo here. Run it as root.".into()),
+    }
 }
 
 const GITHUB: &str = "https://api.github.com/";
@@ -49,7 +77,7 @@ impl Default for System {
             .timeout_recv_body(Some(Duration::from_secs(1800)))
             .user_agent(concat!("FluidStore/", env!("CARGO_PKG_VERSION")))
             .build();
-        System { web: c.into(), github: Default::default() }
+        System { web: c.into(), github: Default::default(), terminal: false }
     }
 }
 
@@ -273,12 +301,17 @@ impl Runner for System {
             return Err(Error::Missing(plan.program.clone()));
         }
         let mut c = if plan.admin && cfg!(target_os = "linux") && !is_root() {
-            if !self.has("pkexec") {
+            if let Some(s) = sudo().filter(|_| self.terminal) {
+                let mut c = command(s);
+                c.arg(find(&plan.program).unwrap_or_else(|| plan.program.clone().into()));
+                c
+            } else if !self.has("pkexec") {
                 return Err(Error::Missing("pkexec".into()));
+            } else {
+                let mut c = command("pkexec");
+                c.arg(find(&plan.program).unwrap_or_else(|| plan.program.clone().into()));
+                c
             }
-            let mut c = command("pkexec");
-            c.arg(find(&plan.program).unwrap_or_else(|| plan.program.clone().into()));
-            c
         } else {
             command(&plan.program)
         };
@@ -378,7 +411,7 @@ impl Runner for System {
         log::note(&format!("ended: {status}\n{}\n{}", kept.join("\n"), tail(&err)));
         match status.code() {
             _ if status.success() => Ok(()),
-            Some(126 | 127) if plan.admin && cfg!(target_os = "linux") => {
+            Some(126 | 127) if plan.admin && !self.terminal && !is_root() && cfg!(target_os = "linux") => {
                 Err(Error::Failed("Permission wasn't given, so nothing changed.".into()))
             }
             Some(c) if plan.ok.contains(&c) => Ok(()),
@@ -467,7 +500,7 @@ impl Runner for System {
     }
 }
 
-fn is_root() -> bool {
+pub fn is_root() -> bool {
     #[cfg(target_os = "linux")]
     return std::fs::read_to_string("/proc/self/status")
         .is_ok_and(|s| s.lines().any(|l| l.starts_with("Uid:\t0\t")));

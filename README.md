@@ -14,7 +14,7 @@ Find, install, update and manage apps from every source your computer can use.<b
 
 [![CI](https://github.com/Lin8x/FluidStore/actions/workflows/ci.yml/badge.svg)](https://github.com/Lin8x/FluidStore/actions/workflows/ci.yml)
 
-**[Linux](#linux) · [Windows](#windows) · [Android](#android) · [All releases and downloads](https://github.com/Lin8x/FluidStore/releases)**
+**[Linux](#linux) · [Windows](#windows) · [Android](#android) · [Servers](#servers-and-the-command-line) · [All releases and downloads](https://github.com/Lin8x/FluidStore/releases)**
 
 <img src="docs/images/screenshot-today.png" width="860" alt="The Today page: an app of the day, your own apps and short lists of new ones. Sample data.">
 
@@ -86,6 +86,26 @@ Open the file and allow your browser to install apps when Android asks. FluidSto
 
 Android only updates an app with a copy from the same maker. If you have an app from Google Play, the copy from F-Droid usually can't update it.
 
+### Servers and the command line
+
+One small file without a desktop, for any Linux on x86_64 or ARM64:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Lin8x/FluidStore/main/install-cli.sh | sh
+```
+
+As root it goes to `/usr/local/bin`, otherwise to `~/.local/bin`. On Windows, take [fluidstore-cli-windows-x64.exe](https://github.com/Lin8x/FluidStore/releases/latest/download/fluidstore-cli-windows-x64.exe). The Linux app understands the same commands.
+
+```sh
+fluidstore install nginx jq          # from your package manager, Flatpak, Snap, Docker Hub, npm, Cargo and more
+fluidstore update                    # everything at once, with one password
+sudo fluidstore auto on --every 12h  # by itself, system packages too (needs systemd)
+fluidstore export server.json        # then "fluidstore import server.json" on the next server
+fluidstore help
+```
+
+It shows the commands and asks before it changes anything. In scripts, add `--yes`, and `--json` to read the answers. `docker:name` gets an image; running containers isn't part of it yet.
+
 ## Updating and uninstalling
 
 FluidStore updates itself: **Settings, About and updates**. It checks at most once a day and asks before it installs anything. Every update is checked against the release key first.
@@ -93,6 +113,7 @@ FluidStore updates itself: **Settings, About and updates**. It checks at most on
 * **Linux script install:** `sh install.sh --uninstall` (add `--purge` to delete its settings too)
 * **Packages:** `sudo apt remove fluid-store` or `sudo dnf remove fluid-store`
 * **Windows:** Settings, Apps, Installed apps
+* **Command line:** `fluidstore self-update`, and `sh install-cli.sh --uninstall`
 * **Android:** press and hold the icon, then Uninstall
 
 Your installed apps always stay.

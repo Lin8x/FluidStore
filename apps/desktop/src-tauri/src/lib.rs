@@ -235,6 +235,13 @@ pub fn run() {
     if std::env::args().any(|a| a == "--background") {
         return background();
     }
+    // Typed with a command, such as "fluidstore search notes", the app works in the terminal.
+    #[cfg(target_os = "linux")]
+    if std::env::args().nth(1).is_some_and(|a| {
+        !a.contains(['/', ':']) && (!a.starts_with('-') || ["--help", "--version"].contains(&a.as_str()))
+    }) {
+        std::process::exit(fluidstore_cli::run(std::env::args().skip(1).collect()));
+    }
     // WebKitGTK's faster drawing path leaves the window empty with some graphics drivers.
     #[cfg(target_os = "linux")]
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {

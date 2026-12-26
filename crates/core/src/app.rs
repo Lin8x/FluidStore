@@ -45,6 +45,15 @@ impl App {
         Self::with(Box::<System>::default(), if cfg!(windows) { vec![] } else { desktop::data_dirs() }, file)
     }
 
+    /// For the command line: passwords are asked for in the terminal.
+    pub fn in_terminal(file: Option<PathBuf>) -> Self {
+        Self::with(
+            Box::new(System::in_terminal()),
+            if cfg!(windows) { vec![] } else { desktop::data_dirs() },
+            file,
+        )
+    }
+
     pub fn with(runner: Box<dyn Runner>, dirs: Vec<PathBuf>, file: Option<PathBuf>) -> Self {
         if let Some(f) = &file {
             log::open(f.with_file_name("log.txt"));
@@ -172,6 +181,12 @@ impl App {
             )
             .map(|_| Value::Null),
             "snapshot" => Ok(self.snapshot(a)),
+            "by_hand" => Ok(json!(self.by_hand())),
+            "self_newest" => {
+                let r = github::latest(&*self.runner, fluid::SELF.repo)?;
+                let f = cli_file().filter(|n| r.files.iter().any(|f| f.name == *n));
+                Ok(json!({ "version": r.version, "file": f.unwrap_or("") }))
+            }
             "android_close" => android::close(&*self.runner).map(|_| Value::Null),
             "link" => self.link(text(a, "url")),
             "plan" => Ok(json!(self.plan(a)?)),
@@ -715,6 +730,8 @@ impl App {
             let _mine = lane.lock().unwrap_or_else(|e| e.into_inner());
             if stop.load(Ordering::Relaxed) {
                 Err(Error::Stopped)
+            } else if src == "self" {
+                self.itself(text(a, "to"), tell, &stop)
             } else if src == "web" {
                 self.website(a)
             } else if src == "kde" || src == "gnome" {
@@ -748,7 +765,7 @@ impl App {
     /// A change through a package manager.
     fn package(&self, a: &Value, tell: &mut dyn FnMut(Progress), stop: &AtomicBool) -> Result<Value, Error> {
         let mut p = self.plan(a)?;
-        if p.admin && self.alone.load(Ordering::Relaxed) {
+        if p.admin && self.alone.load(Ordering::Relaxed) && !run::is_root() {
             return Err(Error::Failed("This needs your password, so it waits for you.".into()));
         }
         if text(a, "source") != "system" {
@@ -835,6 +852,66 @@ impl App {
             }
         }
         Value::Object(out)
+    }
+
+    /// System packages someone asked for, without what only came along with them.
+    fn by_hand(&self) -> Vec<String> {
+        let ask = |p: &str, a: &[&str]| {
+            let o = self.runner.read(&Plan::new(p, a), WAIT).unwrap_or_default();
+            o.lines()
+                .filter_map(|l| l.split([' ', ':']).next())
+                .filter(|l| !l.is_empty())
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
+        if self.runner.has("apt-mark") {
+            ask("apt-mark", &["showmanual"])
+        } else if self.runner.has("dnf") {
+            ask("dnf", &["repoquery", "--userinstalled", "--qf", "%{name}\n"])
+        } else if self.runner.has("pacman") {
+            ask("pacman", &["-Qqe"])
+        } else {
+            vec![]
+        }
+    }
+
+    /// Swaps the command line program for the newest one. The signed list of hashes decides.
+    fn itself(&self, to: &str, tell: &mut dyn FnMut(Progress), stop: &AtomicBool) -> Result<Value, Error> {
+        let r = github::latest(&*self.runner, fluid::SELF.repo)?;
+        let f = cli_file().and_then(|n| r.files.iter().find(|f| f.name == n)).ok_or(Error::Unsupported)?;
+        let want = github::expected(&*self.runner, &r, f, fluid::SELF.key)?;
+        let to = PathBuf::from(to);
+        let new = to.with_extension("new");
+        let io = |e: std::io::Error| {
+            Error::Failed(if e.kind() == std::io::ErrorKind::PermissionDenied {
+                format!("{} belongs to an administrator. Run: sudo fluidstore self-update", to.display())
+            } else {
+                e.to_string()
+            })
+        };
+        std::fs::File::create(&new).map_err(io)?;
+        let done = self.runner.download(&f.url, &new, tell, stop).and_then(|got| {
+            if got != want {
+                return Err(Error::Failed(
+                    "The download doesn't match the signed list, so it was thrown away.".into(),
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).map_err(io)?;
+            }
+            // Windows doesn't let go of a running program, but lets it be renamed.
+            if cfg!(windows) {
+                let _ = std::fs::remove_file(to.with_extension("old"));
+                std::fs::rename(&to, to.with_extension("old")).map_err(io)?;
+            }
+            std::fs::rename(&new, &to).map_err(io)
+        });
+        if done.is_err() {
+            let _ = std::fs::remove_file(&new);
+        }
+        done.map(|_| json!({ "version": r.version }))
     }
 
     // ---- GitHub ----
@@ -955,8 +1032,26 @@ impl App {
             return;
         }
         log::note("background: looking for updates");
+        let root = run::is_root();
+        if root && c.install {
+            // On a server nothing else keeps the package lists fresh.
+            for s in self.ready().filter(|s| s.can().contains(&Can::Refresh) && s.admin()) {
+                let _ = self
+                    .job(&json!({ "job": "bg-refresh", "source": s.id(), "action": "refresh" }), &mut |_| {});
+            }
+        }
         let mut l = self.offered(&c.off);
         let mut done = vec![];
+        if root && c.install {
+            let admin = |p: &Package| sources::get(&p.source).is_some_and(|s| s.admin());
+            let mut with: Vec<&str> = l.iter().filter(|p| admin(p)).map(|p| p.source.as_str()).collect();
+            with.dedup();
+            let a = json!({ "job": "bg-system", "source": "system", "action": "update-all", "with": with, "name": "System updates" });
+            if !with.is_empty() && self.job(&a, &mut |_| {}).is_ok() {
+                done.extend(l.iter().filter(|p| admin(p)).map(|p| p.name.clone()));
+                l.retain(|p| !admin(p));
+            }
+        }
         let mine: Vec<Package> = l
             .iter()
             .filter(|p| auto::quiet(&p.source) && (c.install || c.keep.contains(&key(p))))
@@ -995,6 +1090,8 @@ impl App {
                     },
                 )
             };
+            // Without a desktop this is what the system's journal keeps.
+            println!("{title}: {body}");
             auto::notify(&*self.runner, &title, &body);
         }
     }
@@ -1333,6 +1430,16 @@ impl App {
 fn encoded(q: &str) -> String {
     let b = q.bytes().take(200);
     b.map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// The command line program's name in a release.
+fn cli_file() -> Option<&'static str> {
+    Some(match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => "fluidstore-cli-linux-x86_64",
+        ("linux", "aarch64") => "fluidstore-cli-linux-aarch64",
+        ("windows", _) => "fluidstore-cli-windows-x64.exe",
+        _ => return None,
+    })
 }
 
 fn key(p: &Package) -> String {

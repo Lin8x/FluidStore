@@ -50,6 +50,7 @@ const EXPECTED_ASSETS = [
   "FluidStore-linux-amd64.deb", "FluidStore-linux-arm64.deb",
   "FluidStore-linux-x86_64.rpm", "FluidStore-linux-aarch64.rpm",
   "FluidStore.apk",
+  "fluidstore-cli-linux-x86_64", "fluidstore-cli-linux-aarch64", "fluidstore-cli-windows-x64.exe",
   "FluidStore-sbom.spdx.json",
   "latest.json",
   "SHA256SUMS", "SHA256SUMS.asc",

@@ -22,6 +22,14 @@ export HOME; HOME="$(mktemp -d)"; export XDG_DATA_HOME="$HOME/.local/share"
 "$F" remove apt sl --yes 2>/dev/null; no apt sl; ok "apt: remove, even when held"
 "$F" install apt no-such-package-here --yes 2>/dev/null && exit 1; ok "apt: a wrong name is an error"
 
+# The way people type it, on a server without a desktop.
+"$F" install cowsay --only apt --yes; has apt cowsay; ok "cli: install by name"
+"$F" list | see 'apt:cowsay'; ok "cli: list what was asked for"
+"$F" install no-such-package-here --yes 2>/dev/null && exit 1; "$F" install apt:sl </dev/null | see 'Nothing changed'; ok "cli: asks, and never guesses"
+"$F" export "$HOME/all.json" --exact 2>/dev/null; see '"exact": true' "$HOME/all.json"; "$F" remove cowsay --yes 2>/dev/null; no apt cowsay; ok "cli: export and remove by name"
+"$F" import "$HOME/all.json" --yes; has apt cowsay; apt-mark showhold | see cowsay; ok "cli: import at the exact version, and it stays there"
+"$F" unhold cowsay --yes; "$F" remove cowsay --yes; "$F" history | see cowsay; ok "cli: history"
+
 if flatpak --version >/dev/null 2>&1; then
   "$F" remote flathub https://dl.flathub.org/repo/flathub.flatpakrepo --yes; ok "flatpak: add Flathub"
   id=org.gnome.clocks
