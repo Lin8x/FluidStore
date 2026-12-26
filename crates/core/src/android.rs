@@ -57,13 +57,17 @@ fn start(r: &dyn Runner, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
         return Ok(());
     }
     tell(Progress { percent: None, step: "Starting Android".into() });
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).ok_or(Error::Unsupported)?;
+    // Waydroid shares this with Android and stops without a word when it's missing.
+    if !dir.join("pulse/native").exists() {
+        return Err(Error::Failed("Android needs a sound server, and none is running. Install pipewire-pulse or PulseAudio, sign in again, then try once more.".into()));
+    }
     if wayland() {
         r.start(&Plan::new("waydroid", &["session", "start"]))?;
     } else {
         if !r.has("weston") {
             return Err(Error::Failed("Your desktop uses X11, so Android also needs Weston. Install the package called weston, then try again.".into()));
         }
-        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).ok_or(Error::Unsupported)?;
         if !dir.join(SOCKET).exists() {
             r.start(&Plan::new(
                 "weston",
