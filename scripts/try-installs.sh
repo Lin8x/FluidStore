@@ -25,7 +25,7 @@ export HOME; HOME="$(mktemp -d)"; export XDG_DATA_HOME="$HOME/.local/share"
 # The way people type it, on a server without a desktop.
 "$F" install cowsay --only apt --yes; has apt cowsay; ok "cli: install by name"
 "$F" list | see 'apt:cowsay'; ok "cli: list what was asked for"
-"$F" install no-such-package-here --yes 2>/dev/null && exit 1; "$F" install apt:sl </dev/null | see 'Nothing changed'; ok "cli: asks, and never guesses"
+"$F" install no-such-package-here --yes 2>/dev/null && exit 1; { "$F" install apt:sl </dev/null || true; } | see 'Nothing changed'; no apt sl; ok "cli: asks, and never guesses"
 "$F" export "$HOME/all.json" --exact 2>/dev/null; see '"exact": true' "$HOME/all.json"; "$F" remove cowsay --yes 2>/dev/null; no apt cowsay; ok "cli: export and remove by name"
 "$F" import "$HOME/all.json" --yes; has apt cowsay; apt-mark showhold | see cowsay; ok "cli: import at the exact version, and it stays there"
 "$F" unhold cowsay --yes; "$F" remove cowsay --yes; "$F" history | see cowsay; ok "cli: history"
