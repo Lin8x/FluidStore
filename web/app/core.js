@@ -22,7 +22,7 @@ const FS = (() => {
 
   // ---- what is known right now ----
   const S = { about: { os: "linux" }, sources: [], inst: null, instMap: {}, byName: {}, upd: null, fluid: null, lists: {}, problems: [], jobs: {}, fail: {}, history: [], links: [], cats: [], stack: [{ v: "today" }], tab: "today", sheet: null, f: {}, sel: null, q: "", ty: "", sf: {}, res: null, page: {}, self: null, first: false, wiz: 0, online: true,
-    set: { theme: "system", accent: "blue", density: "Comfortable", ts: 1, hc: false, motion: "Standard", daily: true, foss: false, off: [], order: [], icon: "default", seen: false, checked: 0, news: "" } };
+    set: { theme: "system", accent: "blue", density: "Comfortable", ts: 1, hc: false, motion: "Standard", daily: true, ask: true, foss: false, off: [], order: [], icon: "default", seen: false, checked: 0, news: "" } };
   const REG = {}; // every app seen, by key
   const keyOf = (p) => p.source + ":" + p.id;
   /** Makes one shape out of a search result, a catalog card or an installed package. */
