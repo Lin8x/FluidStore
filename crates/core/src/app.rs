@@ -1295,7 +1295,8 @@ impl App {
     fn website(&self, a: &Value) -> Result<Value, Error> {
         let id = web::check(text(a, "id"))?;
         let known = web::sites().iter().find(|s| s.url == id).map_or("", |s| &s.name);
-        let name = Some(text(a, "name")).filter(|n| !n.is_empty()).unwrap_or(known);
+        // Someone who only typed the address gets the site's own name.
+        let name = Some(text(a, "name")).filter(|n| !n.is_empty() && !n.contains("://")).unwrap_or(known);
         match text(a, "action") {
             "install" => web::add(&*self.runner, &id, name, text(a, "icon"))?,
             "remove" => web::remove(&Menu::read(&self.dirs), &id, name)?,

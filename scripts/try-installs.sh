@@ -15,7 +15,7 @@ no() { ! has "$@"; }
 export HOME; HOME="$(mktemp -d)"; export XDG_DATA_HOME="$HOME/.local/share"
 
 "$F" refresh apt --yes 2>/dev/null; ok "apt: refresh the list"
-"$F" search sl --only apt | see 'apt sl'; ok "apt: search"
+"$F" search sl --only apt | see 'apt:sl'; ok "apt: search"
 "$F" info apt sl --json | see '"version": "[0-9]'; ok "apt: details"
 "$F" install apt sl --yes 2>/dev/null; has apt sl; ok "apt: install"
 "$F" hold apt sl --yes; "$F" installed --only apt --json | grep -B4 -A8 '"id": "sl"' | see '"held": true'; ok "apt: hold"
