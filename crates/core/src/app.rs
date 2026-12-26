@@ -5,7 +5,8 @@ use crate::run::{Progress, Runner, System};
 use crate::source::{Action, Can, Error, Package, Plan, Query, Source};
 use crate::store::Store;
 use crate::{
-    android, assets, catalog, desktop, fdroid, flatpak, fluid, github, info, merge, sources, version, web,
+    android, assets, catalog, desktop, fdroid, flatpak, fluid, github, info, log, merge, sources, version,
+    web,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -39,6 +40,15 @@ impl App {
     }
 
     pub fn with(runner: Box<dyn Runner>, dirs: Vec<PathBuf>, file: Option<PathBuf>) -> Self {
+        if let Some(f) = &file {
+            log::open(f.with_file_name("log.txt"));
+            log::note(&format!(
+                "FluidStore {} on {} {}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ));
+        }
         let cache = file.as_ref().and_then(|f| f.parent()).map(|d| d.join("cache"));
         App {
             runner,
@@ -102,6 +112,27 @@ impl App {
                     .act(&Action::Hold { id: text(a, "id").into(), on: a["on"].as_bool().unwrap_or(true) })?,
             ),
             "catalog" => self.catalog(text(a, "url")),
+            "log" => {
+                let on: Vec<&str> = self.ready().map(|s| s.id()).collect();
+                Ok(json!(format!(
+                    "FluidStore {} on {} {}, {} {}\nSources: {}\n\n{}",
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS,
+                    std::env::consts::ARCH,
+                    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+                    std::env::var("XDG_SESSION_TYPE").unwrap_or_default(),
+                    on.join(", "),
+                    log::text()
+                )))
+            }
+            "log_add" => {
+                log::note(&format!("window: {}", text(a, "text").chars().take(1500).collect::<String>()));
+                Ok(Value::Null)
+            }
+            "log_clear" => {
+                log::clear();
+                Ok(Value::Null)
+            }
             "read_catalog" => read_catalog(text(a, "text")),
             "stop" => {
                 if let Some(s) = self.stops.lock().unwrap().get(text(a, "job")) {
@@ -541,6 +572,11 @@ impl App {
             }
         };
         self.stops.lock().unwrap().remove(&job);
+        log::note(&format!(
+            "{} {src} {id}: {}",
+            text(a, "action"),
+            r.as_ref().map_or_else(|e| format!("failed: {e}"), |_| "done".into())
+        ));
         if r.is_ok() && !["refresh", "setup"].contains(&text(a, "action")) {
             let what = match text(a, "action") {
                 "install" => "Installed",

@@ -13,6 +13,7 @@ pub mod flatpak;
 pub mod fluid;
 pub mod github;
 pub mod info;
+pub mod log;
 pub mod merge;
 pub mod run;
 pub mod source;

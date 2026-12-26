@@ -103,7 +103,7 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
-| Android apps on Linux | Linux | Free Android apps from F-Droid and IzzyOnDroid, in Android next to Linux (Waydroid). | Being tested |
+| Android apps on Linux | Linux | Free Android apps from F-Droid and IzzyOnDroid, in Android next to Linux (Waydroid). | New. Setting up, installing and opening worked with real Waydroid. Updating isn't confirmed, and removing may need a click inside Android |
 | Web apps | Linux, Windows, Android | Turn any website into an app with its own window and icon. | Works on Linux and Windows with Chrome, Chromium, Edge, Brave or Vivaldi |
 
 ## Containers and servers

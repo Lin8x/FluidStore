@@ -1,3 +1,4 @@
+use crate::log;
 use crate::source::{Error, Plan};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -127,6 +128,20 @@ fn collect(r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
     })
 }
 
+/// The command as one line. A whole script is too long to repeat.
+fn line(p: &Plan) -> String {
+    std::iter::once(&p.program)
+        .chain(&p.args)
+        .map(|a| if a.len() > 300 { "(script)" } else { a.as_str() })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn tail(t: &str) -> String {
+    let l: Vec<&str> = t.lines().filter(|l| !l.trim().is_empty()).collect();
+    l[l.len().saturating_sub(25)..].join("\n")
+}
+
 fn spawn(mut c: Command) -> Result<Child, Error> {
     c.env("LC_ALL", "C.UTF-8")
         .env("NO_COLOR", "1")
@@ -185,6 +200,7 @@ impl Runner for System {
             return Ok(out);
         }
         let why = last(&err);
+        log::note(&format!("asked: {} -> {status}\n{}\n{}", line(plan), tail(&out), tail(&err)));
         Err(Error::Failed(if why.is_empty() {
             format!("{} stopped with an error.", plan.program)
         } else {
@@ -230,10 +246,16 @@ impl Runner for System {
             let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
         });
         let (mut said, mut percent) = (String::new(), None);
+        let mut kept = std::collections::VecDeque::new();
+        log::note(&format!("run: {}", line(plan)));
         let status = loop {
             while let Ok(l) = rx.try_recv() {
                 if !l.trim().is_empty() {
                     said = l.clone();
+                    kept.push_back(l.clone());
+                    if kept.len() > 25 {
+                        kept.pop_front();
+                    }
                 }
                 if let Some(mut p) = read_progress(&l) {
                     percent = p.percent.or(percent);
@@ -255,9 +277,12 @@ impl Runner for System {
         let err = err.join().unwrap_or_default();
         while let Ok(l) = rx.try_recv() {
             if !l.trim().is_empty() {
-                said = l;
+                said = l.clone();
+                kept.push_back(l);
             }
         }
+        let kept: Vec<String> = kept.into_iter().collect();
+        log::note(&format!("ended: {status}\n{}\n{}", kept.join("\n"), tail(&err)));
         match status.code() {
             _ if status.success() => Ok(()),
             Some(126 | 127) if plan.admin && cfg!(target_os = "linux") => {
@@ -276,6 +301,7 @@ impl Runner for System {
     }
 
     fn start(&self, plan: &Plan) -> Result<(), Error> {
+        log::note(&format!("start: {}", line(plan)));
         crate::desktop::start(&std::iter::once(&plan.program).chain(&plan.args).cloned().collect::<Vec<_>>())
     }
 

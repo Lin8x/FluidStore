@@ -2,6 +2,7 @@
 //! apps in the app menu. On an X11 desktop it needs Weston, which gives it a window to draw in.
 use crate::desktop::{self, Menu};
 use crate::fdroid::{self, Apk};
+use crate::log;
 use crate::run::{Progress, Runner, Tell};
 use crate::source::{Error, Package, Plan};
 use serde_json::{json, Value};
@@ -98,13 +99,10 @@ fn start(r: &dyn Runner, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
             ],
         ))?;
     }
-    wait(stop, Duration::from_secs(150), || !list(r).is_empty()).ok_or_else(|| {
-        Error::Failed(
-            "Android didn't start in time. Restart your computer once after setting it up, then try again."
-                .into(),
-        )
-    })??;
-    Ok(())
+    wait(stop, Duration::from_secs(150), || !list(r).is_empty()).unwrap_or_else(|| {
+        report(r);
+        Err(Error::Failed("Android didn't start in time. Restart your computer once after setting it up, then try again. Settings, Log has the details.".into()))
+    })
 }
 
 /// Android goes to sleep when nobody looks at it, and then installs and removals stay half done.
@@ -238,23 +236,64 @@ pub fn install(r: &dyn Runner, a: &Apk, dir: &Path, tell: Tell, stop: &AtomicBoo
         let _ = wait(stop, Duration::from_secs(12), || changed(&a.id).is_some());
     }
     let _ = std::fs::remove_file(&file);
+    if done.as_ref().is_err_and(|e| *e != Error::Stopped) {
+        report(r);
+    }
     done.map(|_| json!({ "android": a.id, "version": a.version, "number": a.number }))
 }
 
 pub fn remove(r: &dyn Runner, id: &str, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
     let id = crate::source::check_id(id)?;
     start(r, tell, stop)?;
-    wake(r);
-    r.read(&Plan::new("waydroid", &["app", "remove", id]), Duration::from_secs(60))?;
-    wait(stop, Duration::from_secs(30), || !list(r).iter().any(|x| x == id)).unwrap_or_else(|| {
-        Err(Error::Failed("Android didn't remove it. Some apps are part of Android itself.".into()))
+    let gone = || !list(r).iter().any(|x| x == id);
+    say(r, &["app", "remove", id]);
+    if let Some(d) = wait(stop, Duration::from_secs(10), gone) {
+        return d;
+    }
+    // Waydroid's own way doesn't always work. Then Android asks the person in its own window.
+    log::note(&format!("{id} is still in Android, so Android asks to remove it"));
+    tell(Progress { percent: None, step: "Press OK in the Android window to remove it".into() });
+    say(r, &["app", "intent", "android.intent.action.DELETE", &format!("package:{id}")]);
+    wait(stop, Duration::from_secs(90), gone).unwrap_or_else(|| {
+        report(r);
+        Err(Error::Failed("The app is still in Android. Press and hold its icon there to remove it. Settings, Log has the details.".into()))
     })
+}
+
+/// Runs a Waydroid command and writes down what it says. Waydroid reports trouble only in words.
+fn say(r: &dyn Runner, args: &[&str]) {
+    let o = r.read(&Plan::new("waydroid", args), Duration::from_secs(120));
+    log::note(&format!("waydroid {}\n{}", args.join(" "), o.unwrap_or_else(|e| e.to_string())));
+}
+
+/// Everything about Android that helps to find out what went wrong.
+fn report(r: &dyn Runner) {
+    for (p, a) in [
+        ("waydroid", vec!["status"]),
+        ("waydroid", vec!["app", "list"]),
+        ("tail", vec!["-n", "60", "/var/lib/waydroid/waydroid.log"]),
+        ("lspci", vec![]),
+    ] {
+        let o = r.read(&Plan::new(p, &a), SOON).unwrap_or_else(|e| e.to_string());
+        let o: Vec<&str> = o
+            .lines()
+            .filter(|l| p != "lspci" || l.contains("VGA") || l.contains("3D"))
+            .filter(|l| !l.starts_with('\t') && !l.starts_with("categories"))
+            .collect();
+        log::note(&format!("{p} {}\n{}", a.join(" "), o.join("\n")));
+    }
+    log::note(&format!(
+        "desktop: {} {}",
+        std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+        std::env::var("XDG_SESSION_TYPE").unwrap_or_default()
+    ));
 }
 
 pub fn open(r: &dyn Runner, id: &str) -> Result<(), Error> {
     let id = crate::source::check_id(id)?;
     start(r, &mut |_| {}, &AtomicBool::new(false))?;
-    r.read(&Plan::new("waydroid", &["app", "launch", id]), Duration::from_secs(60)).map(|_| ())
+    say(r, &["app", "launch", id]);
+    Ok(())
 }
 
 /// Closes Android and, on X11, its window.

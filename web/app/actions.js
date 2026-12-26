@@ -6,9 +6,11 @@
 
   // ---- messages ----
   let tt, undoFn = null;
-  FS.showToast = () => { const n = $(".toast", app); if (!n || !S.toast) return; n.hidden = false; n.innerHTML = `<span>${esc(S.toast)}</span>${undoFn ? `<button data-a="undo">Undo</button>` : ""}`; };
+  FS.showToast = () => { const n = $(".toast", app); if (!n || !S.toast) return; n.hidden = false; n.innerHTML = `<span>${esc(S.toast)}</span>${undoFn ? `<button data-a="undo">${undoFn.label || "Undo"}</button>` : ""}`; };
   function toast(m, undo) { undoFn = undo || null; S.toast = m; FS.showToast(); clearTimeout(tt); tt = setTimeout(() => { S.toast = null; undoFn = null; const n = $(".toast", app); if (n) n.hidden = true; }, 6500); }
-  const oops = (e) => toast(String(e));
+  const oops = (e) => { call("log_add", { text: String(e) }).catch(() => {}); toast(String(e), Object.assign(() => A.log(), { label: "Log" })); };
+  addEventListener("error", (e) => e.message && call("log_add", { text: `${e.message} ${(e.filename || "").split("/").pop()}:${e.lineno}` }).catch(() => {}));
+  addEventListener("unhandledrejection", (e) => call("log_add", { text: String(e.reason?.stack || e.reason) }).catch(() => {}));
 
   // ---- changes ----
   let count = 0; const waiting = {};
@@ -29,7 +31,7 @@
   function paint(c) { app.querySelectorAll("[data-get]").forEach((n) => { if (n.dataset.get !== c.key) return; const b = n.querySelector(".get"), v = n.querySelector(".ring .v"), j = FS.jobOf(c); if (!b) return; if (j && v && j.percent != null) { v.setAttribute("stroke-dashoffset", 88 - j.percent * .88); v.parentNode.classList.remove("wait"); return; } if (j && v) return; const t = document.createElement("div"), had = document.activeElement === b; t.innerHTML = FS.get(c, n.dataset.pri); b.replaceWith(t.firstChild); if (had) n.querySelector(".get")?.focus({ preventScroll: true }); }); }
   function over(e) {
     const j = S.jobs[e.job]; if (!j) return; delete S.jobs[e.job]; const c = Object.values(REG).find((c) => c.from.some((p) => p.source === j.source && p.id === j.id));
-    if (e.state === "failed") { if (c && !j.all) S.fail[c.key] = e.why; if (j.all || !c) S.updFail = [`${src(j.source).name} couldn't finish`, e.why]; toast(`${j.name}: ${e.why}`); }
+    if (e.state === "failed") { if (c && !j.all) S.fail[c.key] = e.why; if (j.all || !c) S.updFail = [`${src(j.source).name} couldn't finish`, e.why]; toast(`${j.name}: ${e.why}`, Object.assign(() => A.log(), { label: "Log" })); }
     if (e.state === "stopped") toast("Stopped");
     if (e.state === "done" && c) settle(j, c, e.result);
     waiting[e.job]?.(e.state); delete waiting[e.job]; later(); render(1);
@@ -111,6 +113,8 @@
     addgo: () => { const v = S.look.v, c = card({ source: "link", id: v.repo, name: v.name, type: "app", version: v.version }); S.sheet = null; go({ v: "app", id: c.key }); run("install", c.from[0], c); },
     dg: async (v) => { S.f.dg = v; S.f.dn = 0; render(1); $(".main", app).scrollTop = 0; if (v && !S.droid.groups.find((x) => x.group === v)?.full) { await FS.loadDroid(v); render(1); } }, dmore: () => { S.f.dn = (S.f.dn || 90) + 120; render(1); }, droidclose: () => call("android_close").then(() => toast("Android is closed")).catch(oops),
     droidjob: async (action) => { S.droidWhy = ""; const r = run(action, { source: "fdroid", name: "Android" }); render(1); const x = await r; if (x === "failed") S.droidWhy = S.updFail?.[1] || ""; S.updFail = null; await FS.loadDroid(); render(1); return x; }, droidlist: () => A.droidjob("refresh"), droidsetup: async () => { if (await A.droidjob("setup") === "done" && S.droid.ready) A.droidlist(); },
+    log: async () => { S.log = null; S.sheet = "log"; render(1); S.log = await call("log").catch((e) => String(e)); if (S.sheet === "log") { render(1); const t = $("#logt"); if (t) t.scrollTop = t.scrollHeight; } }, logclear: () => call("log_clear").then(() => A.log()).catch(oops),
+    logcopy: async () => { const t = $("#logt"); try { await navigator.clipboard.writeText(S.log); } catch { t.focus(); t.select(); document.execCommand("copy"); } toast("Log copied"); },
     wc: (v) => { S.f.wc = v; render(1); }, webgo: () => { let u = $("#wu").value.trim(); if (!/^\w+:\/\//.test(u)) u = "https://" + u; let h; try { const x = new URL(u); if (x.protocol !== "https:" || !x.hostname.includes(".")) throw 0; h = x; } catch { S.f.ww = "Type a secure web address, such as https://example.org"; return render(1); } if (!S.about.browser) { S.f.ww = "This needs Chrome, Chromium, Edge, Brave or Vivaldi on this computer."; return render(1); } const n = $("#wn").value.trim() || h.hostname.replace(/^www\./, ""), c = card({ source: "web", id: h.href, name: n, type: "web", icon: "web:1062e6", summary: h.hostname }); S.sheet = null; go({ v: "app", id: c.key }); run("install", c.from[0], c); },
     lty: (v) => { S.f.ty = v; render(1); }, stype: (v) => { S.ty = v; draw(); }, sclear: () => { S.ty = ""; S.sf = {}; draw(); }, clearf: () => { S.f = {}; render(1); }, try: (q) => { S.q = q; S.ty = ""; S.sf = {}; S.sheet = null; if (cur().v !== "search") go({ v: "search" }, "search"); render(1); search(); },
     selmode: () => { S.sel = S.sel ? null : []; render(1); }, pick: (k) => { S.sel = S.sel.includes(k) ? S.sel.filter((x) => x !== k) : [...S.sel, k]; render(1); }, selall: () => { S.sel = FS.data(FS.page()).map((c) => c.key); render(1); },
