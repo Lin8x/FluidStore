@@ -71,14 +71,16 @@ fn main() {
         }
         c => c.to_string(),
     };
-    let app = App::new(None);
+    // Where it remembers things. Without this it starts fresh every time.
+    let app =
+        App::new(std::env::var_os("FLUIDSTORE_DATA").map(|d| std::path::PathBuf::from(d).join("store.json")));
     let done = if cmd == "run" {
         app.job(&args, &mut |p| {
             if let Some(n) = p.percent {
                 eprint!("\r{n:>3}%  {:<60.60}", p.step);
             }
         })
-    } else if cmd == "plan" && ["fluid", "link", "web"].contains(&w(1).as_str()) {
+    } else if cmd == "plan" && ["fluid", "link", "web", "fdroid"].contains(&w(1).as_str()) {
         return println!("This would {} {} from its GitHub releases.\nAdd --yes to do it.", w(0), w(2));
     } else {
         app.call(&cmd, &args)
