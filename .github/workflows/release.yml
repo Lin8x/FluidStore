@@ -83,6 +83,12 @@ jobs:
       - uses: anchore/sbom-action@v0
         with: { path: ., format: spdx-json, output-file: dist/FluidStore-sbom.spdx.json, upload-artifact: false }
       - run: scripts/release-assets.py "$TAG" --dist dist --notes notes.md
+      # The updater reads its signatures from latest.json, so the .sig files aren't published.
+      - name: Leave out the .sig files
+        run: |
+          n="$(jq '.platforms | length' dist/latest.json)"
+          [ "$n" = 11 ] || { echo "::error::latest.json has $n signed updater entries, expected 11"; exit 1; }
+          rm -f dist/*.sig
       - name: Sign SHA256SUMS with the release key
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}

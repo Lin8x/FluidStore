@@ -6,7 +6,8 @@
 SHA256SUMS            every release file (what install scripts and users verify)
 SHA256SUMS-binaries   the executable inside each package, named {os}-{arch}[-appimage],
                       so a running app can check it is an official build (About > Verify)
-latest.json           Tauri updater manifest (each bundle also carries a minisign .sig)
+latest.json           Tauri updater manifest with each bundle's minisign signature, read from
+                      its .sig file (release.yml doesn't publish the .sig files)
 """
 import argparse, datetime, hashlib, io, json, pathlib, subprocess, sys, tarfile, tempfile, zipfile
 

@@ -41,11 +41,11 @@ const asJson = env.STATUS_JSON === "1";
 // Every file a complete release carries (release.yml builds these; the .asc files are signed
 // with the release key). Keep in step with release.yml if packaging changes. No macOS or iOS builds.
 const EXPECTED_ASSETS = [
-  "FluidStore-windows-x64-setup.exe", "FluidStore-windows-x64-setup.exe.sig",
+  "FluidStore-windows-x64-setup.exe",
   "FluidStore-windows-x64.msi",
   "FluidStore-windows-x64-portable.zip",
-  "FluidStore-linux-x86_64.AppImage", "FluidStore-linux-x86_64.AppImage.sig",
-  "FluidStore-linux-aarch64.AppImage", "FluidStore-linux-aarch64.AppImage.sig",
+  "FluidStore-linux-x86_64.AppImage",
+  "FluidStore-linux-aarch64.AppImage",
   "FluidStore-linux-x86_64.tar.gz", "FluidStore-linux-aarch64.tar.gz",
   "FluidStore-linux-amd64.deb", "FluidStore-linux-arm64.deb",
   "FluidStore-linux-x86_64.rpm", "FluidStore-linux-aarch64.rpm",
