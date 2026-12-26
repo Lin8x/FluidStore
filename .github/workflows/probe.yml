@@ -1,0 +1,10 @@
+name: Probe
+on: { workflow_dispatch: {}, push: { branches: [main], paths: [".github/workflows/probe.yml"] } }
+jobs:
+  p:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, ubuntu-24.04-arm] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - run: |
+          uname -r; modinfo binder_linux | head -2 || true; grep -i binder /boot/config-$(uname -r) || true; sudo apt-get update -q >/dev/null; apt-cache search linux-modules | grep -i extra | grep "$(uname -r | cut -d- -f1)" | tail -5; ls -l /dev/kvm; nproc; free -g | sed -n 2p; df -h / | tail -1; apt-cache policy qemu-system-x86 | sed -n 3p
