@@ -90,7 +90,7 @@ h3{font-size:calc(15*var(--u));font-weight:650;letter-spacing:-.005em}
 .card .txt{padding:14px 16px;flex:1;text-align:left;display:block;width:100%}
 .card .txt h2{font-size:calc(17*var(--u));margin:3px 0 4px}
 .pick{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;background:var(--bg2);border-radius:18px;padding:16px 18px;position:relative}
-.pick .ic{--s:calc(60*var(--u))}.pick .k{font-size:calc(12*var(--u));font-weight:650;color:var(--acc);display:block}.pick .nm{display:block;width:100%}.pick .nm b{display:block;font-size:calc(19*var(--u));letter-spacing:-.015em}.pick .nm::after{content:"";position:absolute;inset:0;border-radius:18px}.pick [data-get]{position:relative;z-index:1}
+.pick .ic{--s:calc(60*var(--u))}.pick .k{font-size:calc(12*var(--u));font-weight:650;color:var(--acc);display:block}.pick .nm{display:block;width:100%}.pick .nm b{display:block;overflow-wrap:anywhere;font-size:calc(19*var(--u));letter-spacing:-.015em}.pick .nm::after{content:"";position:absolute;inset:0;border-radius:18px}.pick [data-get]{position:relative;z-index:1}
 .strip{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 12px;scrollbar-width:thin}
 .strip>*{scroll-snap-align:start;flex:none}
 
@@ -368,5 +368,6 @@ select option{background:var(--card);color:var(--ink)}
 @container app (max-width:599px){.fi{grid-template-columns:auto 1fr}.fi>.row2{grid-column:2}.udet{padding-left:0}.pick{gap:12px;padding:14px}.wbody h1{font-size:calc(26*var(--u))}.wnav{grid-template-columns:auto 1fr auto}.dots{justify-content:center}.fbar .search{flex-basis:100%}.li:has(.swatch){grid-template-columns:1fr auto}}
 @container app (max-height:560px){.stage{height:calc(190*var(--u))}.fly{transform:rotate(var(--a)) translateY(calc(-80*var(--u))) rotate(calc(-1*var(--a)))}.fly img{width:32px;height:32px}.scene2{height:100px}}
 .big .pick,.big .fi,.big .jr{grid-template-columns:auto 1fr}.big .pick [data-get],.big .fi>.row2{grid-column:2;justify-self:start}.big .urow .arow{grid-template-columns:auto 1fr}.big .urow .arow>.row2{grid-column:2}.big .wnav{grid-template-columns:1fr auto}.big .dots{display:none}
+@container app (max-width:599px){.big .pick{grid-template-columns:1fr}.big .pick [data-get]{grid-column:1}}
 .nomo *{animation:none!important;transition:none!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
