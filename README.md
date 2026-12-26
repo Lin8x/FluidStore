@@ -55,7 +55,7 @@ Android phones, servers, more sources (KDE Store, GNOME extensions, AUR, F-Droid
 curl -fsSL https://raw.githubusercontent.com/Lin8x/FluidStore/main/install.sh | sh
 ```
 
-Or download a file. These links always give the newest version:
+Or download a file. Most PCs (Intel or AMD) need x86_64 or amd64. The ARM64 and aarch64 files are for ARM computers like a Raspberry Pi, and don't start on other PCs. These links always give the newest version:
 
 * **AppImage:** [x86_64](https://github.com/Lin8x/FluidStore/releases/latest/download/FluidStore-linux-x86_64.AppImage) · [ARM64](https://github.com/Lin8x/FluidStore/releases/latest/download/FluidStore-linux-aarch64.AppImage)
 * **Debian and Ubuntu:** [amd64](https://github.com/Lin8x/FluidStore/releases/latest/download/FluidStore-linux-amd64.deb) · [arm64](https://github.com/Lin8x/FluidStore/releases/latest/download/FluidStore-linux-arm64.deb)
