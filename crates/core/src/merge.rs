@@ -1,4 +1,5 @@
 //! Joins the same app from different sources into one result.
+use crate::fdroid;
 use crate::source::{Kind, Package};
 use crate::sources;
 use crate::version::newer;
@@ -24,6 +25,10 @@ pub struct Merged {
 /// places where anyone can publish under any name (npm, Docker Hub and the like): a stranger's
 /// package must never look like another copy of an app people trust.
 fn key(p: &Package) -> String {
+    // Android apps carry the same id in every catalog.
+    if fdroid::is(&p.source) {
+        return format!("android:{}", p.id);
+    }
     let k = plain(&p.name);
     if open_to_all(&p.source)
         || k.chars().count() < 3
@@ -41,7 +46,8 @@ pub fn plain(name: &str) -> String {
 /// Anyone can publish here under any name. A website is also never the same thing as an app.
 pub fn open_to_all(source: &str) -> bool {
     source == "web"
-        || source == "fdroid"
+        || ["kde", "gnome"].contains(&source)
+        || fdroid::is(source)
         || sources::get(source).is_some_and(|s| matches!(s.kind(), Kind::Dev | Kind::Servers))
 }
 

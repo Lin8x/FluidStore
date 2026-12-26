@@ -5,8 +5,8 @@ use crate::run::{Progress, Runner, System};
 use crate::source::{Action, Can, Error, Package, Plan, Query, Source};
 use crate::store::Store;
 use crate::{
-    android, assets, catalog, desktop, fdroid, flatpak, fluid, github, info, log, merge, sources, version,
-    web,
+    addons, android, assets, auto, catalog, desktop, fdroid, flatpak, fluid, github, info, log, merge, run,
+    sources, tools, version, web,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -25,8 +25,12 @@ pub struct App {
     /// Where big lists are kept, and the Android catalog once it has been read.
     cache: Option<PathBuf>,
     apks: Mutex<Option<Arc<Vec<fdroid::Apk>>>>,
+    /// Nobody is there to type a password, so never ask for one.
+    alone: AtomicBool,
 }
 
+/// The person's GitHub token, in a file only they can read. It is never exported, logged or shown.
+const TOKEN: &str = "github-token";
 const WAIT: Duration = Duration::from_secs(90);
 /// How many sources are asked at once.
 const AT_ONCE: usize = 8;
@@ -50,6 +54,9 @@ impl App {
             ));
         }
         let cache = file.as_ref().and_then(|f| f.parent()).map(|d| d.join("cache"));
+        if let Some(t) = file.as_ref().and_then(|f| std::fs::read_to_string(f.with_file_name(TOKEN)).ok()) {
+            runner.github(t.trim());
+        }
         App {
             runner,
             dirs,
@@ -58,13 +65,14 @@ impl App {
             apks: Default::default(),
             busy: Default::default(),
             stops: Default::default(),
+            alone: Default::default(),
         }
     }
 
     pub fn call(&self, cmd: &str, a: &Value) -> Result<Value, Error> {
         match cmd {
             "about" => Ok(
-                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "browser": web::browser().map(|b| b.0), "restart": cfg!(target_os = "linux") && std::path::Path::new("/run/reboot-required").exists() }),
+                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "browser": web::browser().map(|b| b.0), "desktop": addons::desktop(&*self.runner), "background": auto::possible(&*self.runner), "restart": cfg!(target_os = "linux") && std::path::Path::new("/run/reboot-required").exists() }),
             ),
             "sources" => Ok(self.sources()),
             "installed" => Ok(self.installed(a)),
@@ -90,9 +98,44 @@ impl App {
                 let mut v = android::state(&*self.runner);
                 let l = self.apks();
                 v["apps"] = json!(l.len());
-                v["groups"] = fdroid::browse(&l, text(a, "group"), 6);
+                v["groups"] = match text(a, "q") {
+                    "" => fdroid::browse(&l, text(a, "group"), 6),
+                    q => json!([{ "group": "Found", "apps": merge::merge(fdroid::search(&l, q)) }]),
+                };
+                v["repos"] = json!(self.repos());
                 Ok(v)
             }
+            "repo_add" => {
+                let new = fdroid::meet(&*self.runner, text(a, "url"))?;
+                self.repo(&json!({ "id": new.id, "name": new.name, "url": new.url, "about": new.about, "on": true }), false)?;
+                Ok(json!(new))
+            }
+            "repo_set" => {
+                self.repo(&json!({ "id": text(a, "id"), "on": a["on"] }), false).map(|_| Value::Null)
+            }
+            "repo_remove" => self.repo(&json!({ "id": text(a, "id") }), true).map(|_| Value::Null),
+            "play_open" => {
+                android::play_open(&*self.runner, text(a, "id"), text(a, "q")).map(|_| Value::Null)
+            }
+            "tools" => Ok(tools::list(&self.ready().map(|s| s.id()).collect::<Vec<_>>())),
+            "addons" => Ok(addons::state(&*self.runner)),
+            "addons_list" => Ok(json!(addons::browse(
+                &*self.runner,
+                text(a, "group"),
+                text(a, "sort"),
+                text(a, "q"),
+                a["page"].as_u64().unwrap_or(1) as u32
+            )?)),
+            "use" => addons::apply(&*self.runner, text(a, "source"), text(a, "id"), &self.store.get("links"))
+                .map(|m| json!(m)),
+            "github" => self.github(a),
+            "schedule" => auto::schedule(
+                &*self.runner,
+                a["on"].as_bool().unwrap_or(false),
+                a["every"].as_u64().unwrap_or(24),
+            )
+            .map(|_| Value::Null),
+            "snapshot" => Ok(self.snapshot(a)),
             "android_close" => android::close(&*self.runner).map(|_| Value::Null),
             "link" => self.link(text(a, "url")),
             "plan" => Ok(json!(self.plan(a)?)),
@@ -106,6 +149,13 @@ impl App {
             "add_remote" => self.quick(&flatpak::add_remote(text(a, "name"), text(a, "url"))?),
             "remove_remote" => {
                 self.quick(&flatpak::remove_remote(text(a, "name"), a["user"].as_bool().unwrap_or(false))?)
+            }
+            "hold" if own_source(text(a, "source")) => {
+                self.stay(
+                    &format!("{}:{}", text(a, "source"), text(a, "id")),
+                    a["on"].as_bool().unwrap_or(true),
+                );
+                Ok(Value::Null)
             }
             "hold" => self.quick(
                 &source(text(a, "source"))?
@@ -157,7 +207,7 @@ impl App {
     }
 
     fn sources(&self) -> Value {
-        json!(sources::all().map(|s| json!({ "id": s.id(), "name": s.name(), "kind": s.kind(), "program": s.program(), "ready": self.runner.has(s.program()), "can": s.can() })).collect::<Vec<_>>())
+        json!(sources::all().map(|s| json!({ "id": s.id(), "name": s.name(), "kind": s.kind(), "program": s.program(), "ready": self.runner.has(s.program()), "can": s.can(), "admin": s.admin(), "exact": s.exact() })).collect::<Vec<_>>())
     }
 
     /// Asks every source that can answer, a few at a time. One that fails never hides the others.
@@ -224,6 +274,9 @@ impl App {
             Menu::read(&self.dirs).describe(l, &*self.runner);
         }
         for p in l {
+            if p.what.is_empty() && tools::is(&p.source, &p.id) {
+                p.what = "cli".into();
+            }
             if p.what.is_empty() {
                 // A snap that isn't in the menu is a theme, a runtime or a codec.
                 p.what = if menu && p.source == "snap" { "package" } else { what(&p.source) }.into();
@@ -250,6 +303,9 @@ impl App {
         l.extend(self.links_here().into_iter().map(|x| x.0));
         l.extend(web::here(&Menu::read(&self.dirs), &self.store.get("links")));
         l.extend(self.androids());
+        l.extend(addons::here(&self.store.get("links")));
+        let stay = self.staying();
+        l.iter_mut().filter(|p| stay.contains(&key(p))).for_each(|p| p.held = true);
         problems.retain(|p| p["why"] != "This source can't do that.");
         json!({ "packages": l, "problems": problems })
     }
@@ -263,7 +319,9 @@ impl App {
             !held.iter().any(|h| h.source == p.source && h.id.split(':').next() == p.id.split(':').next())
         });
         self.describe(&mut l);
-        l.extend(android::updates(&self.androids(), &self.apks(), &self.store.get("links")));
+        let saved = self.store.get("links");
+        l.extend(android::updates(&self.androids(), &self.apks(), &saved));
+        l.extend(addons::updates(&*self.runner, &addons::here(&saved), &saved));
         for (mut p, repo) in self.links_here() {
             match github::latest(&*self.runner, &repo) {
                 Ok(r) if version::newer(&r.version, &p.version) => {
@@ -274,6 +332,8 @@ impl App {
                 Err(e) => problems.push(json!({ "source": "link", "name": p.name, "why": e.to_string() })),
             }
         }
+        let stay = self.staying();
+        l.retain(|p| !stay.contains(&key(p)));
         json!({ "packages": l, "problems": problems })
     }
 
@@ -328,6 +388,11 @@ impl App {
         {
             l.extend(fdroid::search(&self.apks(), q));
         }
+        let desk = addons::desktop(&*self.runner);
+        if !desk.is_empty() && a["only"].as_array().is_none_or(|o| o.iter().any(|x| x == desk)) {
+            let found = addons::browse(&*self.runner, "", "", q, 1).unwrap_or_default();
+            l.extend(found.into_iter().filter_map(|v| serde_json::from_value::<Package>(v).ok()));
+        }
         let mut m = merge::merge(l);
         // The same app from a package manager borrows the catalog's icon, words and type.
         let by: HashMap<String, &Value> = cards.iter().map(|c| (merge::plain(text(c, "name")), c)).collect();
@@ -373,10 +438,20 @@ impl App {
                 json!({ "text": format!("Opens {} in a window of its own, with its own icon in your app menu. It's the website itself, so there is nothing to update, and you sign in like in a browser.", web::host(&u)), "home": u }),
             );
         }
-        if src == "fdroid" {
-            return self.apks().iter().find(|a| a.id == id).map(fdroid::details).ok_or_else(|| {
-                Error::Failed("The Android catalogs don't have this app, so there is no description.".into())
-            });
+        if src == "kde" || src == "gnome" {
+            return addons::details(&*self.runner, src, id);
+        }
+        if fdroid::is(src) {
+            return self
+                .apks()
+                .iter()
+                .find(|a| a.id == id && fdroid::source(&a.repo) == src)
+                .map(fdroid::details)
+                .ok_or_else(|| {
+                    Error::Failed(
+                        "The Android catalogs don't have this app, so there is no description.".into(),
+                    )
+                });
         }
         if src == "fluid" || src == "link" {
             let repo = fluid::get(id)
@@ -410,6 +485,7 @@ impl App {
                 h.into_iter().map(|h| Some(h.join().unwrap_or(Err(Error::Offline)))).collect()
             })
         };
+        let stay = self.staying();
         let l = fluid::APPS.iter().zip(latest).map(|(a, r)| {
             let here = fluid::here(a, &menu);
             let (new, file, why) = match r {
@@ -431,7 +507,9 @@ impl App {
             }
             // FluidStore can replace an AppImage or run a Windows installer. A .deb updates itself.
             let ours = cfg!(windows) || here.is_none() || size.is_some();
-            json!({ "app": fluid::package(a, &old, &new), "installed": here.is_some(), "update": update && ours, "file": file, "can": ours && file.is_some(), "problem": why })
+            let held = stay.contains(&format!("fluid:{}", a.id));
+            let app = Package { held, ..fluid::package(a, &old, &new) };
+            json!({ "app": app, "installed": here.is_some(), "update": update && ours && !held, "file": file, "can": ours && file.is_some(), "problem": why })
         });
         json!(l.collect::<Vec<_>>())
     }
@@ -532,14 +610,30 @@ impl App {
 
     fn plan(&self, a: &Value) -> Result<Plan, Error> {
         let id = text(a, "id").to_string();
-        source(text(a, "source"))?.act(&match text(a, "action") {
+        let with: Vec<&str> = a["with"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if text(a, "source") == "system" && text(a, "action") == "update-all" {
+            return sources::together(&with);
+        }
+        let mut p = source(text(a, "source"))?.act(&match text(a, "action") {
+            "install" if exact(a) && text(a, "source") != "flatpak" => {
+                Action::Exact { id, origin: text(a, "origin").into(), version: text(a, "version").into() }
+            }
             "install" => Action::Install { id, origin: text(a, "origin").into() },
             "update" => Action::Update { id },
             "update-all" => Action::UpdateAll,
             "refresh" => Action::Refresh,
             "remove" => Action::Remove { id, purge: a["purge"].as_bool().unwrap_or(false) },
             _ => return Err(Error::Unsupported),
-        })
+        })?;
+        // Several at once with one password. Every tool that asks for one takes names at the end.
+        if text(a, "action") == "update" && p.args.last().is_some_and(|x| x == text(a, "id")) {
+            for id in a["ids"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                if id != text(a, "id") {
+                    p.args.push(crate::source::check_id(id)?.into());
+                }
+            }
+        }
+        Ok(p)
     }
 
     /// Makes one change: {job, source, action, id, origin, purge, name}. `tell` hears about every step.
@@ -548,8 +642,10 @@ impl App {
             (text(a, "job").to_string(), text(a, "source").to_string(), text(a, "id").to_string());
         let stop = Arc::new(AtomicBool::new(false));
         self.stops.lock().unwrap().insert(job.clone(), stop.clone());
-        let lane = if ["fluid", "link", "web"].contains(&src.as_str()) {
+        let lane = if own_source(&src) && !fdroid::is(&src) {
             format!("{src}:{id}")
+        } else if fdroid::is(&src) {
+            "android".into()
         } else {
             src.clone()
         };
@@ -560,15 +656,14 @@ impl App {
                 Err(Error::Stopped)
             } else if src == "web" {
                 self.website(a)
-            } else if src == "fdroid" {
+            } else if src == "kde" || src == "gnome" {
+                self.addon(a, tell, &stop)
+            } else if fdroid::is(&src) {
                 self.android(a, tell, &stop)
             } else if src == "fluid" || src == "link" {
                 self.release(a, tell, &stop)
             } else {
-                self.plan(a)
-                    .and_then(|p| self.let_go(a, tell, &stop).map(|_| p))
-                    .and_then(|p| self.runner.change(&p, tell, &stop))
-                    .map(|_| Value::Null)
+                self.package(a, tell, &stop)
             }
         };
         self.stops.lock().unwrap().remove(&job);
@@ -577,7 +672,7 @@ impl App {
             text(a, "action"),
             r.as_ref().map_or_else(|e| format!("failed: {e}"), |_| "done".into())
         ));
-        if r.is_ok() && !["refresh", "setup"].contains(&text(a, "action")) {
+        if r.is_ok() && !["refresh", "setup", "play", "number"].contains(&text(a, "action")) {
             let what = match text(a, "action") {
                 "install" => "Installed",
                 "remove" => "Removed",
@@ -589,6 +684,271 @@ impl App {
         r
     }
 
+    /// A change through a package manager.
+    fn package(&self, a: &Value, tell: &mut dyn FnMut(Progress), stop: &AtomicBool) -> Result<Value, Error> {
+        let mut p = self.plan(a)?;
+        if p.admin && self.alone.load(Ordering::Relaxed) {
+            return Err(Error::Failed("This needs your password, so it waits for you.".into()));
+        }
+        if text(a, "source") != "system" {
+            self.let_go(a, tell, stop)?;
+        }
+        match self.runner.change(&p, tell, stop) {
+            // Some tools only find out on the way that this needs an administrator. Then the system asks.
+            Err(Error::Failed(why))
+                if !p.admin
+                    && run::refused(&why)
+                    && ["flatpak", "npm", "fwupd"].contains(&text(a, "source"))
+                    && cfg!(target_os = "linux")
+                    && !self.alone.load(Ordering::Relaxed) =>
+            {
+                log::note("it needs an administrator, so the system asks for the password");
+                tell(Progress { step: "Waiting for your password".into(), ..Default::default() });
+                p.admin = true;
+                self.runner.change(&p, tell, stop)?;
+            }
+            r => r?,
+        }
+        if text(a, "action") == "install" && exact(a) {
+            let (s, id) = (source(text(a, "source"))?, text(a, "id"));
+            if text(a, "source") == "flatpak" {
+                self.runner.change(&flatpak::exact(id, text(a, "build"))?, tell, stop)?;
+            }
+            // An exact version is meant to stay, so the next Update all skips it.
+            if s.can().contains(&Can::Hold) {
+                self.runner.change(&s.act(&Action::Hold { id: id.into(), on: true })?, tell, stop)?;
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    fn addon(&self, a: &Value, tell: &mut dyn FnMut(Progress), stop: &AtomicBool) -> Result<Value, Error> {
+        let (src, id, saved) = (text(a, "source"), text(a, "id"), self.store.get("links"));
+        let dir = self.cache.clone().unwrap_or_else(|| std::env::temp_dir().join("fluidstore"));
+        let new = match text(a, "action") {
+            "install" | "update" => addons::install(&*self.runner, a, &dir, &saved, tell, stop)?,
+            "remove" => addons::remove(&*self.runner, src, id, &saved, tell, stop).map(|_| Value::Null)?,
+            _ => return Err(Error::Unsupported),
+        };
+        if src == "kde" {
+            let _ = self.store.change("links", |l| {
+                if let Some(l) = l.as_array_mut() {
+                    l.retain(|x| x["kde"] != id);
+                    l.extend(Some(new.clone()).filter(|n| !n.is_null()));
+                }
+            });
+        }
+        Ok(json!({ "version": new["version"] }))
+    }
+
+    // ---- staying on a version, for sources without a tool that can do it ----
+
+    fn staying(&self) -> Vec<String> {
+        let l = self.store.get("links");
+        l.as_array().into_iter().flatten().filter_map(|x| x["stay"].as_str().map(String::from)).collect()
+    }
+
+    fn stay(&self, key: &str, on: bool) {
+        let _ = self.store.change("links", |l| {
+            if let Some(l) = l.as_array_mut() {
+                l.retain(|x| x["stay"] != key);
+                if on {
+                    l.push(json!({ "stay": key }));
+                }
+            }
+        });
+    }
+
+    // ---- a list of everything here, for another computer ----
+
+    /// Fills in what is needed to get the same build again: {keys: ["source:id", …]}.
+    fn snapshot(&self, a: &Value) -> Value {
+        let ids = a["ids"].as_array().cloned().unwrap_or_default();
+        let mut out = serde_json::Map::new();
+        for id in ids.iter().filter_map(Value::as_str).take(500) {
+            let commit = flatpak::commit(id)
+                .and_then(|p| self.runner.read(&p, Duration::from_secs(10)))
+                .unwrap_or_default();
+            if flatpak::build_ok(commit.trim()) {
+                out.insert(id.into(), json!(commit.trim()));
+            }
+        }
+        Value::Object(out)
+    }
+
+    // ---- GitHub ----
+
+    /// {do: "state" | "token" | "tool" | "out"}. The answer never holds the token.
+    fn github(&self, a: &Value) -> Result<Value, Error> {
+        let file = self.store.dir().map(|d| d.join(TOKEN));
+        let save = |t: &str| -> Result<(), Error> {
+            let io = |e: std::io::Error| Error::Failed(format!("The sign-in couldn't be saved: {e}"));
+            let Some(f) = &file else { return Ok(()) };
+            let _ = std::fs::remove_file(f);
+            if t.is_empty() {
+                return Ok(());
+            }
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            o.open(f).and_then(|mut f| std::io::Write::write_all(&mut f, t.as_bytes())).map_err(io)
+        };
+        let token = match text(a, "do") {
+            "out" => {
+                self.runner.github("");
+                save("")?;
+                return Ok(json!({ "on": false, "tool": self.runner.has("gh") }));
+            }
+            "token" => text(a, "token").trim().to_string(),
+            "tool" => self
+                .runner
+                .read(&Plan::new("gh", &["auth", "token"]), Duration::from_secs(15))
+                .map_err(|_| {
+                    Error::Failed("The GitHub command line tool isn't signed in on this computer.".into())
+                })?
+                .trim()
+                .to_string(),
+            _ => {
+                let on = file.as_ref().is_some_and(|f| f.is_file());
+                let mut v = json!({ "on": on, "tool": self.runner.has("gh") });
+                if let Ok(t) = self.runner.fetch("https://api.github.com/rate_limit", None) {
+                    let l: Value = serde_json::from_str(&t).unwrap_or_default();
+                    v["left"] = l["resources"]["core"]["remaining"].clone();
+                    v["limit"] = l["resources"]["core"]["limit"].clone();
+                }
+                if on {
+                    v["name"] = self.github_name().unwrap_or_default().into();
+                }
+                return Ok(v);
+            }
+        };
+        if token.len() < 20
+            || token.len() > 400
+            || !token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            return Err(Error::Failed(
+                "That doesn't look like a GitHub token. It usually starts with github_pat_ or ghp_.".into(),
+            ));
+        }
+        self.runner.github(&token);
+        match self.github_name() {
+            Ok(n) => {
+                save(&token)?;
+                Ok(json!({ "on": true, "name": n, "tool": self.runner.has("gh") }))
+            }
+            Err(e) => {
+                let old = file.and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+                self.runner.github(old.trim());
+                Err(e)
+            }
+        }
+    }
+
+    fn github_name(&self) -> Result<String, Error> {
+        let t = self.runner.fetch("https://api.github.com/user", None)?;
+        let v: Value = serde_json::from_str(&t).map_err(|e| Error::Unreadable(e.to_string()))?;
+        Ok(text(&v, "login").to_string())
+    }
+
+    // ---- Android catalogs ----
+
+    fn repos(&self) -> Vec<fdroid::Repo> {
+        fdroid::repos(&self.store.get("repos"))
+    }
+
+    /// Remembers one catalog, or forgets it.
+    fn repo(&self, new: &Value, gone: bool) -> Result<(), Error> {
+        self.store
+            .change("repos", |l| {
+                if !l.is_array() {
+                    *l = json!([]);
+                }
+                let l = l.as_array_mut().unwrap();
+                let at = l.iter().position(|r| r["id"] == new["id"]);
+                match (at, gone) {
+                    (Some(i), true) => drop(l.remove(i)),
+                    (Some(i), false) => {
+                        new.as_object().into_iter().flatten().for_each(|(k, v)| l[i][k] = v.clone())
+                    }
+                    (None, false) => l.push(new.clone()),
+                    _ => {}
+                }
+            })
+            .map_err(Error::Failed)?;
+        *self.apks.lock().unwrap() = None;
+        Ok(())
+    }
+
+    // ---- automatic updates ----
+
+    /// One look without a window: installs what the person allowed and says what is left.
+    pub fn background(&self) {
+        self.alone.store(true, Ordering::Relaxed);
+        let set = self.store.get("settings");
+        let c = auto::choice(&set);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64());
+        if !auto::due(set["checked"].as_f64().unwrap_or(0.0), now, c.every) {
+            return;
+        }
+        log::note("background: looking for updates");
+        let mut l = self.offered(&c.off);
+        let mut done = vec![];
+        let mine: Vec<Package> = l
+            .iter()
+            .filter(|p| auto::quiet(&p.source) && (c.install || c.keep.contains(&key(p))))
+            .cloned()
+            .collect();
+        for p in mine {
+            let a = json!({ "job": format!("bg-{}", key(&p)), "source": p.source, "action": "update", "id": p.id, "name": p.name });
+            if self.job(&a, &mut |_| {}).is_ok() {
+                l.retain(|x| key(x) != key(&p));
+                done.push(p.name);
+            }
+        }
+        let _ = self.store.change("settings", |s| s["checked"] = json!(now));
+        if c.tell && !(done.is_empty() && l.is_empty()) {
+            let names = |l: &[String]| match l {
+                [a] => a.clone(),
+                [a, b] => format!("{a} and {b}"),
+                [a, b, r @ ..] => format!("{a}, {b} and {} more", r.len()),
+                [] => String::new(),
+            };
+            let left: Vec<String> = l.iter().map(|p| p.name.clone()).collect();
+            let (title, body) = if left.is_empty() {
+                ("Your apps were updated".to_string(), names(&done))
+            } else {
+                let t = if left.len() == 1 {
+                    "1 update is ready".into()
+                } else {
+                    format!("{} updates are ready", left.len())
+                };
+                (
+                    t,
+                    if done.is_empty() {
+                        names(&left)
+                    } else {
+                        format!("{}. Already updated: {}", names(&left), names(&done))
+                    },
+                )
+            };
+            auto::notify(&*self.runner, &title, &body);
+        }
+    }
+
+    /// Every update from the sources that are on.
+    fn offered(&self, off: &[String]) -> Vec<Package> {
+        let on: Vec<&str> = self.ready().map(|s| s.id()).filter(|s| !off.iter().any(|o| o == s)).collect();
+        let v = self.updates(&json!({ "only": on }));
+        let mut l: Vec<Package> = serde_json::from_value(v["packages"].clone()).unwrap_or_default();
+        for x in self.fluid(true).as_array().into_iter().flatten().filter(|x| x["update"] == true) {
+            l.extend(serde_json::from_value::<Package>(x["app"].clone()));
+        }
+        l
+    }
+
     /// The Android catalogs, read from the disk the first time someone asks.
     fn apks(&self) -> Arc<Vec<fdroid::Apk>> {
         let mut g = self.apks.lock().unwrap();
@@ -597,7 +957,7 @@ impl App {
                 self.cache
                     .as_ref()
                     .filter(|_| android::possible())
-                    .map(|d| fdroid::load(d))
+                    .map(|d| fdroid::load(d, &self.repos()))
                     .unwrap_or_default(),
             )
         })
@@ -624,16 +984,25 @@ impl App {
         };
         match text(a, "action") {
             "setup" => self.runner.change(&android::setup(), tell, stop)?,
+            "play" => {
+                let _ = android::close(&*self.runner);
+                self.runner.change(&android::play_setup(), tell, stop)?
+            }
+            "number" => {
+                return android::play_number(&*self.runner, tell, stop).map(|n| json!({ "number": n }))
+            }
             "refresh" => {
-                if fdroid::refresh(&*self.runner, &dir, tell, stop)? {
+                if fdroid::refresh(&*self.runner, &dir, &self.repos(), tell, stop)? {
                     *self.apks.lock().unwrap() = None;
                 }
             }
             "install" | "update" => {
                 let l = self.apks();
-                let app = l.iter().find(|x| x.id == id).ok_or_else(|| {
-                    Error::Failed("This app isn't in the Android catalogs any more.".into())
-                })?;
+                let from = text(a, "source");
+                let app =
+                    l.iter().find(|x| x.id == id && fdroid::source(&x.repo) == from).ok_or_else(|| {
+                        Error::Failed("This app isn't in the Android catalogs any more.".into())
+                    })?;
                 let n = android::install(&*self.runner, app, &dir, tell, stop)?;
                 note(Some(n));
                 return Ok(json!({ "version": app.version }));
@@ -735,6 +1104,7 @@ impl App {
                 replace: entry.as_ref().and_then(github::appimage),
                 icon: Some(icon)
                     .filter(|i| i.starts_with("<svg") && i.len() < 200_000 && !i.contains("<script")),
+                version: exact(a).then_some(text(a, "version")),
             },
             tell,
             stop,
@@ -747,6 +1117,9 @@ impl App {
                 }
             });
         }
+        if text(a, "action") == "install" {
+            self.stay(&format!("{src}:{id}"), exact(a));
+        }
         Ok(json!({ "version": v }))
     }
 
@@ -755,7 +1128,7 @@ impl App {
         if cfg!(windows) {
             return fluid::open_windows(fluid::get(id).map_or(name, |f| f.name)).map(|_| Value::Null);
         }
-        if src == "fdroid" {
+        if fdroid::is(src) {
             return android::open(&*self.runner, id).map(|_| Value::Null);
         }
         let menu = Menu::read(&self.dirs);
@@ -768,14 +1141,34 @@ impl App {
         let e = e.ok_or_else(|| {
             Error::Failed(format!("{} has nothing to open.", if name.is_empty() { id } else { name }))
         })?;
-        if e.terminal {
+        if e.terminal && !self.runner.has("x-terminal-emulator") && !self.runner.has("konsole") {
             return Err(Error::Failed(format!(
                 "{} runs in a terminal. Open one and type {}.",
                 e.name, e.exec[0]
             )));
         }
+        if e.terminal {
+            let t = if self.runner.has("konsole") { "konsole" } else { "x-terminal-emulator" };
+            let l: Vec<String> =
+                [t, "-e"].iter().map(|x| x.to_string()).chain(e.exec.iter().cloned()).collect();
+            return desktop::start(&l).map(|_| Value::Null);
+        }
         desktop::start(&e.exec).map(|_| Value::Null)
     }
+}
+
+fn key(p: &Package) -> String {
+    format!("{}:{}", p.source, p.id)
+}
+
+/// The caller wants this version and no other.
+fn exact(a: &Value) -> bool {
+    a["exact"] == true && !text(a, "version").is_empty()
+}
+
+/// Sources FluidStore takes care of itself, without a package manager.
+fn own_source(s: &str) -> bool {
+    ["fluid", "link", "web", "kde", "gnome"].contains(&s) || fdroid::is(s)
 }
 
 fn uninstall_windows(cmd: &str) -> Result<(), Error> {
@@ -806,7 +1199,7 @@ fn uninstall_windows(cmd: &str) -> Result<(), Error> {
 pub fn read_catalog(t: &str) -> Result<Value, Error> {
     let bad = || Error::Failed("That isn't a FluidStore catalog.".into());
     let v: Value = serde_json::from_str(t).map_err(|_| bad())?;
-    let known = |s: &str| ["fluid", "link", "web", "fdroid"].contains(&s) || sources::get(s).is_some();
+    let known = |s: &str| own_source(s) || sources::get(s).is_some();
     let apps: Vec<Package> = v["apps"]
         .as_array()
         .ok_or_else(bad)?
@@ -822,7 +1215,14 @@ pub fn read_catalog(t: &str) -> Result<Value, Error> {
                 }
         })
         .map(|p| Package {
-            version: String::new(),
+            exact: p.exact && crate::source::check_version(&p.version).is_ok(),
+            build: if flatpak::build_ok(&p.build) { p.build } else { String::new() },
+            size: String::new(),
+            version: if p.exact && crate::source::check_version(&p.version).is_ok() {
+                p.version
+            } else {
+                String::new()
+            },
             new_version: String::new(),
             opens: false,
             held: false,
@@ -834,7 +1234,7 @@ pub fn read_catalog(t: &str) -> Result<Value, Error> {
     if apps.is_empty() || cut("name").trim().is_empty() {
         return Err(bad());
     }
-    Ok(json!({ "name": cut("name"), "by": cut("by"), "apps": apps }))
+    Ok(json!({ "name": cut("name"), "by": cut("by"), "keep": v["keep"] == true, "apps": apps }))
 }
 
 /// What a source mostly holds, when it doesn't say more about a package.
@@ -879,7 +1279,7 @@ mod tests {
             self.find(&format!("{} {}", p.program, p.args.join(" ")))
         }
         fn change(&self, p: &Plan, tell: Tell, _: &AtomicBool) -> Result<(), Error> {
-            tell(Progress { percent: Some(50), step: "Working".into() });
+            tell(Progress { percent: Some(50), step: "Working".into(), ..Default::default() });
             self.1.lock().unwrap().push(p.clone());
             Ok(())
         }
@@ -994,6 +1394,48 @@ mod tests {
         }
         let l: Vec<String> = log.lock().unwrap().iter().map(|p| p.args.join(" ")).collect();
         assert_eq!(l, ["refresh --unhold pigment", "remove pigment", "remove other"]);
+    }
+
+    #[test]
+    fn exact_versions_stay_and_one_password_covers_several() {
+        let (a, log) = app(vec![
+            ("apt-get", Ok("")),
+            ("snap", Ok("")),
+            ("flatpak", Ok("")),
+            ("snap list", Ok("")),
+            ("apt-mark", Ok("")),
+        ]);
+        let go = |v: Value| a.job(&v, &mut |_| {});
+        go(json!({ "source": "apt", "action": "install", "id": "pigment", "version": "1.2-3", "exact": true })).unwrap();
+        go(json!({ "source": "flatpak", "action": "install", "id": "org.example.P", "origin": "flathub", "version": "4", "exact": true, "build": "ab".repeat(32) })).unwrap();
+        assert!(go(
+            json!({ "source": "apt", "action": "install", "id": "pigment", "version": "--x", "exact": true })
+        )
+        .is_err());
+        assert!(go(
+            json!({ "source": "snap", "action": "install", "id": "pigment", "version": "1", "exact": true })
+        )
+        .is_err());
+        go(json!({ "source": "apt", "action": "update", "id": "a", "ids": ["a", "b", "c"] })).unwrap();
+        assert!(go(json!({ "source": "apt", "action": "update", "id": "a", "ids": ["--x"] })).is_err());
+        assert!(log.lock().unwrap().last().unwrap().args.ends_with(&["a".into(), "b".into(), "c".into()]));
+        go(json!({ "source": "system", "action": "update-all", "with": ["apt", "snap", "flatpak", "x; rm"] })).unwrap();
+        let l = log.lock().unwrap();
+        assert_eq!(l[0].args.last().unwrap(), "pigment=1.2-3");
+        assert_eq!((l[1].args[0].as_str(), l[1].admin), ("hold", true));
+        assert!(l[3].args.iter().any(|x| x.starts_with("--commit=abab")) && l[4].args[0] == "mask");
+        let all = l.last().unwrap();
+        assert!(all.admin && all.args[1].contains("'snap' 'refresh'") && all.args[1].contains("'upgrade'"));
+        assert!(!all.args[1].contains("flatpak") && !all.args[1].contains("rm"));
+    }
+
+    #[test]
+    fn a_github_token_is_checked_and_never_told() {
+        let (a, _) = app(vec![("https://api.github.com/user", Ok(r#"{"login":"sam"}"#))]);
+        let t = "ghp_".to_string() + &"a".repeat(36);
+        let v = a.call("github", &json!({ "do": "token", "token": t })).unwrap();
+        assert!(v["name"] == "sam" && !v.to_string().contains("ghp_"));
+        assert!(a.call("github", &json!({ "do": "token", "token": "hello there" })).is_err());
     }
 
     #[test]

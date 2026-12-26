@@ -51,6 +51,28 @@ pub fn reset(id: &str) -> Result<Plan, Error> {
     Ok(Plan::new("flatpak", &["override", "--user", "--reset", check_id(id)?]))
 }
 
+/// Which build of an app is installed, as Flatpak names it.
+pub fn commit(id: &str) -> Result<Plan, Error> {
+    Ok(Plan::new("flatpak", &["info", "--show-commit", check_id(id)?]))
+}
+
+pub fn build_ok(b: &str) -> bool {
+    b.len() == 64 && b.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Moves an installed app to one exact build. Flathub keeps the last few.
+pub fn exact(id: &str, build: &str) -> Result<Plan, Error> {
+    if !build_ok(build) {
+        return Err(Error::Failed(
+            "The list doesn't say which build this was, so only the newest version is here.".into(),
+        ));
+    }
+    Ok(Plan::new(
+        "flatpak",
+        &["update", "-y", "--noninteractive", &format!("--commit={build}"), check_id(id)?],
+    ))
+}
+
 pub fn remotes() -> Plan {
     Plan::new("flatpak", &["remotes", "--columns=name,title,url,options"])
 }

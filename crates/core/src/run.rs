@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 pub struct Progress {
     pub percent: Option<u8>,
     pub step: String,
+    /// What the tool printed since the last time, for people who want to watch.
+    pub out: String,
 }
 
 pub type Tell<'a> = &'a mut dyn FnMut(Progress);
@@ -25,13 +27,18 @@ pub trait Runner: Send + Sync {
     /// Starts something that keeps running on its own.
     fn start(&self, plan: &Plan) -> Result<(), Error>;
     fn fetch(&self, url: &str, post: Option<&str>) -> Result<String, Error>;
+    /// The person's own GitHub token, only ever sent to api.github.com. Empty takes it away.
+    fn github(&self, _token: &str) {}
     /// Saves a web address to a file and returns its SHA-256.
     fn download(&self, url: &str, to: &Path, tell: Tell, stop: &AtomicBool) -> Result<String, Error>;
 }
 
 pub struct System {
     web: ureq::Agent,
+    github: std::sync::Mutex<String>,
 }
+
+const GITHUB: &str = "https://api.github.com/";
 
 impl Default for System {
     fn default() -> Self {
@@ -42,7 +49,7 @@ impl Default for System {
             .timeout_recv_body(Some(Duration::from_secs(1800)))
             .user_agent(concat!("FluidStore/", env!("CARGO_PKG_VERSION")))
             .build();
-        System { web: c.into() }
+        System { web: c.into(), github: Default::default() }
     }
 }
 
@@ -104,7 +111,7 @@ pub fn read_progress(line: &str) -> Option<Progress> {
         // Downloading is the first half, installing the second.
         let half = pc.parse::<f32>().ok()?.clamp(0.0, 100.0) / 2.0;
         let pc = if line.starts_with("pm") { 50.0 + half } else { half };
-        return Some(Progress { percent: Some(pc as u8), step: step.trim().into() });
+        return Some(Progress { percent: Some(pc as u8), step: step.trim().into(), ..Default::default() });
     }
     let text: String =
         line.chars().filter(|c| !c.is_control() && !('\u{2580}'..='\u{259F}').contains(c)).collect();
@@ -117,7 +124,7 @@ pub fn read_progress(line: &str) -> Option<Progress> {
             text[..i].chars().rev().skip_while(|c| *c == ' ').take_while(|c| c.is_ascii_digit()).collect();
         d.chars().rev().collect::<String>().parse::<u8>().ok().filter(|p| *p <= 100)
     });
-    Some(Progress { percent, step: text.chars().take(160).collect() })
+    Some(Progress { percent, step: text.chars().take(160).collect(), ..Default::default() })
 }
 
 fn collect(r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
@@ -135,6 +142,20 @@ fn line(p: &Plan) -> String {
         .map(|a| if a.len() > 300 { "(script)" } else { a.as_str() })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// apt also reports to FluidStore in lines of numbers. People get the words from those.
+fn readable(l: &str) -> String {
+    if l.starts_with("pmstatus:") || l.starts_with("dlstatus:") {
+        return l.splitn(4, ':').nth(3).unwrap_or("").to_string();
+    }
+    l.to_string()
+}
+
+/// The command as the person sees it. Whole scripts are too long to repeat.
+fn shown(p: &Plan) -> String {
+    let l = p.args.iter().map(|a| if a.contains('\n') { "(script)" } else { a.as_str() });
+    std::iter::once(p.program.as_str()).chain(l).collect::<Vec<_>>().join(" ")
 }
 
 fn tail(t: &str) -> String {
@@ -160,6 +181,45 @@ fn last(text: &str) -> String {
         .trim_start_matches("E: ")
         .trim_start_matches("error: ")
         .to_string()
+}
+
+/// Terminal colors and cursor moves mean nothing in a window.
+pub fn uncolored(t: &str) -> String {
+    let (mut out, mut it) = (String::new(), t.chars().peekable());
+    while let Some(c) = it.next() {
+        if c != '\u{1b}' {
+            if !c.is_control() || c == '\t' {
+                out.push(c);
+            }
+            continue;
+        }
+        match it.next() {
+            // "ESC [ 1 ; 32 m" ends with a letter.
+            Some('[') => while it.next().is_some_and(|c| !('@'..='~').contains(&c)) {},
+            // "ESC ] 0 ; title BEL"
+            Some(']') => while it.next().is_some_and(|c| c != '\u{7}') {},
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The tool ran, but the system said it needs an administrator.
+pub fn refused(why: &str) -> bool {
+    let w = why.to_lowercase();
+    [
+        "with sudo",
+        "access denied",
+        "permission denied",
+        "not allowed for user",
+        "eacces",
+        "are you root",
+        "must be root",
+        "not authorized",
+        "authentication is required",
+    ]
+    .iter()
+    .any(|x| w.contains(x))
 }
 
 fn web_error(e: ureq::Error) -> Error {
@@ -224,44 +284,62 @@ impl Runner for System {
         };
         c.args(&plan.args);
         let mut child = spawn(c)?;
-        let err = collect(child.stderr.take().unwrap());
-        let (tx, rx) = std::sync::mpsc::channel::<String>();
-        let mut out = child.stdout.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel::<(bool, String)>();
+        let pipes: [(bool, Box<dyn Read + Send>); 2] =
+            [(false, Box::new(child.stdout.take().unwrap())), (true, Box::new(child.stderr.take().unwrap()))];
         // Progress bars rewrite their line with a carriage return, so split on that too.
-        std::thread::spawn(move || {
-            let (mut buf, mut line) = ([0u8; 4096], vec![]);
-            while let Ok(n) = out.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                for b in &buf[..n] {
-                    if *b == b'\n' || *b == b'\r' {
-                        let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
-                        line.clear();
-                    } else {
-                        line.push(*b);
+        let readers = pipes.map(|(is_err, mut out)| {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let (mut buf, mut line) = ([0u8; 4096], vec![]);
+                while let Ok(n) = out.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    for b in &buf[..n] {
+                        if *b == b'\n' || *b == b'\r' {
+                            let _ = tx.send((is_err, uncolored(&String::from_utf8_lossy(&line))));
+                            line.clear();
+                        } else {
+                            line.push(*b);
+                        }
                     }
                 }
-            }
-            let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+                let _ = tx.send((is_err, uncolored(&String::from_utf8_lossy(&line))));
+            })
         });
+        drop(tx);
+        let mut err = String::new();
+        tell(Progress { step: String::new(), percent: None, out: format!("$ {}\n", shown(plan)) });
         let (mut said, mut percent) = (String::new(), None);
         let mut kept = std::collections::VecDeque::new();
         log::note(&format!("run: {}", line(plan)));
         let status = loop {
-            while let Ok(l) = rx.try_recv() {
-                if !l.trim().is_empty() {
+            let mut news = Progress::default();
+            while let Ok((is_err, l)) = rx.try_recv() {
+                if l.trim().is_empty() {
+                    continue;
+                }
+                news.out.push_str(&readable(&l));
+                news.out.push('\n');
+                if is_err {
+                    err.push_str(&l);
+                    err.push('\n');
+                } else {
                     said = l.clone();
                     kept.push_back(l.clone());
                     if kept.len() > 25 {
                         kept.pop_front();
                     }
                 }
-                if let Some(mut p) = read_progress(&l) {
+                if let Some(p) = read_progress(&l) {
                     percent = p.percent.or(percent);
-                    p.percent = percent;
-                    tell(p);
+                    news.step = p.step;
                 }
+            }
+            if !news.out.is_empty() {
+                news.percent = percent;
+                tell(news);
             }
             if let Some(s) = child.try_wait().map_err(|e| Error::Failed(e.to_string()))? {
                 break s;
@@ -274,12 +352,27 @@ impl Runner for System {
             }
             std::thread::sleep(Duration::from_millis(40));
         };
-        let err = err.join().unwrap_or_default();
-        while let Ok(l) = rx.try_recv() {
+        // A program left running in the background can hold a pipe open, so don't wait for that forever.
+        let end = Instant::now();
+        while readers.iter().any(|r| !r.is_finished()) && end.elapsed() < Duration::from_millis(1500) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut rest = String::new();
+        while let Ok((is_err, l)) = rx.try_recv() {
             if !l.trim().is_empty() {
-                said = l.clone();
-                kept.push_back(l);
+                rest.push_str(&readable(&l));
+                rest.push('\n');
+                if is_err {
+                    err.push_str(&l);
+                    err.push('\n');
+                } else {
+                    said = l.clone();
+                    kept.push_back(l);
+                }
             }
+        }
+        if !rest.is_empty() {
+            tell(Progress { percent, step: String::new(), out: rest });
         }
         let kept: Vec<String> = kept.into_iter().collect();
         log::note(&format!("ended: {status}\n{}\n{}", kept.join("\n"), tail(&err)));
@@ -308,9 +401,29 @@ impl Runner for System {
     fn fetch(&self, url: &str, post: Option<&str>) -> Result<String, Error> {
         let r = match post {
             Some(b) => self.web.post(url).header("content-type", "application/json").send(b),
-            None => self.web.get(url).header("accept", "application/json, text/plain, */*").call(),
+            None => {
+                let q = self.web.get(url).header("accept", "application/json, text/plain, */*");
+                let token = self.github.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if !token.is_empty() && url.starts_with(GITHUB) {
+                    q.header("authorization", format!("Bearer {token}")).call()
+                } else {
+                    q.call()
+                }
+            }
         };
-        r.map_err(web_error)?.body_mut().with_config().limit(24 << 20).read_to_string().map_err(web_error)
+        r.map_err(|e| match e {
+            ureq::Error::StatusCode(401) if url.starts_with(GITHUB) => {
+                Error::Failed("GitHub didn't accept your token. Check it in Settings, GitHub.".into())
+            }
+            ureq::Error::StatusCode(403 | 429) if url.starts_with(GITHUB) => Error::Failed(
+                "GitHub only answers 60 times an hour without an account, and that is used up. Try again later, or connect GitHub in Settings.".into(),
+            ),
+            e => web_error(e),
+        })?.body_mut().with_config().limit(24 << 20).read_to_string().map_err(web_error)
+    }
+
+    fn github(&self, token: &str) {
+        *self.github.lock().unwrap_or_else(|e| e.into_inner()) = token.into();
     }
 
     fn download(&self, url: &str, to: &Path, tell: Tell, stop: &AtomicBool) -> Result<String, Error> {
@@ -322,6 +435,8 @@ impl Runner for System {
         let mut f = std::fs::File::create(to).map_err(io)?;
         let (mut body, mut hash, mut done, mut shown) =
             (r.body_mut().as_reader(), Sha256::new(), 0u64, 255u8);
+        let from = url.split('?').next().unwrap_or(url);
+        tell(Progress { out: format!("Downloading {from}\n"), ..Default::default() });
         let mut buf = vec![0u8; 128 << 10];
         loop {
             if stop.load(Ordering::Relaxed) {
@@ -337,7 +452,11 @@ impl Runner for System {
             let pc = (done * 100).checked_div(all).unwrap_or(0).min(100) as u8;
             if pc != shown {
                 shown = pc;
-                tell(Progress { percent: (all > 0).then_some(pc), step: "Downloading".into() });
+                tell(Progress {
+                    percent: (all > 0).then_some(pc),
+                    step: "Downloading".into(),
+                    ..Default::default()
+                });
             }
         }
         if all > 0 && done != all {
@@ -386,6 +505,12 @@ mod tests {
         assert_eq!(without("/usr/lib", "/tmp/.mount_x"), None);
     }
 
+    #[test]
+    fn output_is_plain_and_refusals_are_noticed() {
+        assert_eq!(uncolored("\u{1b}[1;32mDone\u{1b}[0m 5%\u{1b}]0;title\u{7}!"), "Done 5%!");
+        assert!(refused("error: access denied (try with sudo)") && !refused("there is no such app"));
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn runs_reports_and_stops() {
@@ -398,6 +523,8 @@ mod tests {
         )
         .unwrap();
         assert!(seen.iter().any(|p| p.percent == Some(40)));
+        let all: String = seen.iter().map(|p| p.out.as_str()).collect();
+        assert!(all.starts_with("$ sh -c") && all.ends_with("Fetching 40%\ndone\n"), "{all}");
         let e = s.change(
             &Plan::new("sh", &["-c", "echo 'error: no such app' >&2; exit 3"]),
             &mut |_| {},

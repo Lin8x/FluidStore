@@ -18,7 +18,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://dl.flathub.org https://f-droid.org https://apt.izzysoft.de; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://dl.flathub.org https://f-droid.org https://apt.izzysoft.de https://guardianproject.info https://microg.org https://fdroid.ironfoxoss.org https://brave-browser-apk-release.s3.brave.com https://mobileapp.bitwarden.com https://archive.newpipe.net https://fdroid.getsession.org https://molly.im https://releases.threema.ch https://briarproject.org https://app.futo.org https://cdn.kde.org https://calyxos.gitlab.io https://store.nethunter.com https://images.pling.com https://extensions.gnome.org; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",
       "freezePrototype": false
     }
   },

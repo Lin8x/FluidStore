@@ -1,0 +1,1399 @@
+[
+{
+"name": "ripgrep",
+"cmd": "rg",
+"cat": "Files",
+"summary": "Search inside files, very fast",
+"from": {
+"apt": "ripgrep",
+"dnf": "ripgrep",
+"pacman": "ripgrep",
+"zypper": "ripgrep",
+"apk": "ripgrep",
+"brew": "ripgrep",
+"cargo": "ripgrep",
+"winget": "BurntSushi.ripgrep.MSVC",
+"scoop": "ripgrep",
+"choco": "ripgrep"
+}
+},
+{
+"name": "fd",
+"cmd": "fd",
+"cat": "Files",
+"summary": "Find files by name",
+"from": {
+"apt": "fd-find",
+"dnf": "fd-find",
+"pacman": "fd",
+"zypper": "fd",
+"apk": "fd",
+"brew": "fd",
+"cargo": "fd-find",
+"winget": "sharkdp.fd",
+"scoop": "fd",
+"choco": "fd"
+}
+},
+{
+"name": "fzf",
+"cmd": "fzf",
+"cat": "Files",
+"summary": "Pick anything from a list by typing a few letters",
+"from": {
+"apt": "fzf",
+"dnf": "fzf",
+"pacman": "fzf",
+"zypper": "fzf",
+"apk": "fzf",
+"brew": "fzf",
+"winget": "junegunn.fzf",
+"scoop": "fzf",
+"choco": "fzf"
+}
+},
+{
+"name": "bat",
+"cmd": "bat",
+"cat": "Files",
+"summary": "Show a file with colors and line numbers",
+"from": {
+"apt": "bat",
+"dnf": "bat",
+"pacman": "bat",
+"zypper": "bat",
+"apk": "bat",
+"brew": "bat",
+"cargo": "bat",
+"winget": "sharkdp.bat",
+"scoop": "bat",
+"choco": "bat"
+}
+},
+{
+"name": "eza",
+"cmd": "eza",
+"cat": "Files",
+"summary": "A nicer list of the files in a folder",
+"from": {
+"apt": "eza",
+"pacman": "eza",
+"zypper": "eza",
+"apk": "eza",
+"brew": "eza",
+"cargo": "eza",
+"winget": "eza-community.eza",
+"scoop": "eza"
+}
+},
+{
+"name": "zoxide",
+"cmd": "z",
+"cat": "Files",
+"summary": "Jump to the folders you use most",
+"from": {
+"apt": "zoxide",
+"dnf": "zoxide",
+"pacman": "zoxide",
+"zypper": "zoxide",
+"apk": "zoxide",
+"brew": "zoxide",
+"cargo": "zoxide",
+"winget": "ajeetdsouza.zoxide",
+"scoop": "zoxide",
+"choco": "zoxide"
+}
+},
+{
+"name": "tree",
+"cmd": "tree",
+"cat": "Files",
+"summary": "Draw a folder as a tree",
+"from": {
+"apt": "tree",
+"dnf": "tree",
+"pacman": "tree",
+"zypper": "tree",
+"apk": "tree",
+"brew": "tree",
+"scoop": "tree"
+}
+},
+{
+"name": "ranger",
+"cmd": "ranger",
+"cat": "Files",
+"summary": "A file manager in the terminal",
+"from": {
+"apt": "ranger",
+"dnf": "ranger",
+"pacman": "ranger",
+"zypper": "ranger",
+"apk": "ranger",
+"brew": "ranger",
+"pipx": "ranger-fm"
+}
+},
+{
+"name": "nnn",
+"cmd": "nnn",
+"cat": "Files",
+"summary": "A tiny, quick file manager",
+"from": {
+"apt": "nnn",
+"dnf": "nnn",
+"pacman": "nnn",
+"zypper": "nnn",
+"apk": "nnn",
+"brew": "nnn"
+}
+},
+{
+"name": "lf",
+"cmd": "lf",
+"cat": "Files",
+"summary": "A file manager with keyboard shortcuts",
+"from": {
+"apt": "lf",
+"pacman": "lf",
+"apk": "lf",
+"brew": "lf",
+"winget": "gokcehan.lf",
+"scoop": "lf",
+"choco": "lf"
+}
+},
+{
+"name": "Yazi",
+"cmd": "yazi",
+"cat": "Files",
+"summary": "A file manager that shows previews",
+"from": {
+"pacman": "yazi",
+"brew": "yazi",
+"winget": "sxyazi.yazi",
+"scoop": "yazi"
+}
+},
+{
+"name": "broot",
+"cmd": "broot",
+"cat": "Files",
+"summary": "See and search a whole folder tree",
+"from": {
+"apt": "broot",
+"pacman": "broot",
+"brew": "broot",
+"cargo": "broot",
+"winget": "Dystroy.broot",
+"scoop": "broot"
+}
+},
+{
+"name": "ncdu",
+"cmd": "ncdu",
+"cat": "Files",
+"summary": "Find out what fills your disk",
+"from": {
+"apt": "ncdu",
+"dnf": "ncdu",
+"pacman": "ncdu",
+"zypper": "ncdu",
+"apk": "ncdu",
+"brew": "ncdu"
+}
+},
+{
+"name": "duf",
+"cmd": "duf",
+"cat": "Files",
+"summary": "How full each disk is",
+"from": {
+"apt": "duf",
+"dnf": "duf",
+"pacman": "duf",
+"apk": "duf",
+"brew": "duf",
+"winget": "muesli.duf",
+"scoop": "duf",
+"choco": "duf"
+}
+},
+{
+"name": "rsync",
+"cmd": "rsync",
+"cat": "Files",
+"summary": "Copy and sync folders, also to other computers",
+"from": {
+"apt": "rsync",
+"dnf": "rsync",
+"pacman": "rsync",
+"zypper": "rsync",
+"apk": "rsync",
+"brew": "rsync"
+}
+},
+{
+"name": "rclone",
+"cmd": "rclone",
+"cat": "Files",
+"summary": "Sync with Google Drive, Dropbox and 70 more",
+"from": {
+"apt": "rclone",
+"dnf": "rclone",
+"pacman": "rclone",
+"zypper": "rclone",
+"apk": "rclone",
+"brew": "rclone",
+"winget": "Rclone.Rclone",
+"scoop": "rclone",
+"choco": "rclone"
+}
+},
+{
+"name": "restic",
+"cmd": "restic",
+"cat": "Files",
+"summary": "Encrypted backups",
+"from": {
+"apt": "restic",
+"dnf": "restic",
+"pacman": "restic",
+"zypper": "restic",
+"apk": "restic",
+"brew": "restic",
+"winget": "restic.restic",
+"scoop": "restic",
+"choco": "restic"
+}
+},
+{
+"name": "BorgBackup",
+"cmd": "borg",
+"cat": "Files",
+"summary": "Backups that only store what changed",
+"from": {
+"apt": "borgbackup",
+"dnf": "borgbackup",
+"pacman": "borg",
+"zypper": "borgbackup",
+"apk": "borgbackup",
+"brew": "borgbackup"
+}
+},
+{
+"name": "btop",
+"cmd": "btop",
+"cat": "System",
+"summary": "Processor, memory and network in one good-looking screen",
+"from": {
+"apt": "btop",
+"dnf": "btop",
+"pacman": "btop",
+"zypper": "btop",
+"apk": "btop",
+"brew": "btop",
+"snap": "btop"
+}
+},
+{
+"name": "htop",
+"cmd": "htop",
+"cat": "System",
+"summary": "See and stop running programs",
+"from": {
+"apt": "htop",
+"dnf": "htop",
+"pacman": "htop",
+"zypper": "htop",
+"apk": "htop",
+"brew": "htop",
+"snap": "htop"
+}
+},
+{
+"name": "Glances",
+"cmd": "glances",
+"cat": "System",
+"summary": "An overview of the whole computer",
+"from": {
+"apt": "glances",
+"dnf": "glances",
+"pacman": "glances",
+"zypper": "glances",
+"apk": "glances",
+"brew": "glances",
+"pipx": "glances"
+}
+},
+{
+"name": "fastfetch",
+"cmd": "fastfetch",
+"cat": "System",
+"summary": "Your system's details next to its logo",
+"from": {
+"apt": "fastfetch",
+"dnf": "fastfetch",
+"pacman": "fastfetch",
+"zypper": "fastfetch",
+"apk": "fastfetch",
+"brew": "fastfetch",
+"winget": "Fastfetch-cli.Fastfetch",
+"scoop": "fastfetch",
+"choco": "fastfetch"
+}
+},
+{
+"name": "procs",
+"cmd": "procs",
+"cat": "System",
+"summary": "A clearer list of running programs",
+"from": {
+"apt": "procs",
+"dnf": "procs",
+"pacman": "procs",
+"apk": "procs",
+"brew": "procs",
+"cargo": "procs",
+"winget": "dalance.procs",
+"scoop": "procs"
+}
+},
+{
+"name": "bandwhich",
+"cmd": "bandwhich",
+"cat": "System",
+"summary": "Which program uses your internet",
+"from": {
+"pacman": "bandwhich",
+"brew": "bandwhich",
+"cargo": "bandwhich",
+"scoop": "bandwhich"
+}
+},
+{
+"name": "bottom",
+"cmd": "btm",
+"cat": "System",
+"summary": "Graphs of what your computer is doing",
+"from": {
+"pacman": "bottom",
+"brew": "bottom",
+"cargo": "bottom",
+"winget": "Clement.bottom",
+"scoop": "bottom",
+"choco": "bottom"
+}
+},
+{
+"name": "fish",
+"cmd": "fish",
+"cat": "Shells",
+"summary": "A friendly shell that suggests as you type",
+"from": {
+"apt": "fish",
+"dnf": "fish",
+"pacman": "fish",
+"zypper": "fish",
+"apk": "fish",
+"brew": "fish"
+}
+},
+{
+"name": "Zsh",
+"cmd": "zsh",
+"cat": "Shells",
+"summary": "A popular shell with many themes",
+"from": {
+"apt": "zsh",
+"dnf": "zsh",
+"pacman": "zsh",
+"zypper": "zsh",
+"apk": "zsh",
+"brew": "zsh"
+}
+},
+{
+"name": "Nushell",
+"cmd": "nu",
+"cat": "Shells",
+"summary": "A shell where everything is a table",
+"from": {
+"pacman": "nushell",
+"brew": "nushell",
+"cargo": "nu",
+"winget": "Nushell.Nushell",
+"scoop": "nu",
+"choco": "nushell"
+}
+},
+{
+"name": "Starship",
+"cmd": "starship",
+"cat": "Shells",
+"summary": "A good-looking prompt for any shell",
+"from": {
+"apt": "starship",
+"pacman": "starship",
+"zypper": "starship",
+"apk": "starship",
+"brew": "starship",
+"cargo": "starship",
+"winget": "Starship.Starship",
+"scoop": "starship",
+"choco": "starship"
+}
+},
+{
+"name": "tmux",
+"cmd": "tmux",
+"cat": "Shells",
+"summary": "Several terminals in one, that keep running",
+"from": {
+"apt": "tmux",
+"dnf": "tmux",
+"pacman": "tmux",
+"zypper": "tmux",
+"apk": "tmux",
+"brew": "tmux"
+}
+},
+{
+"name": "Zellij",
+"cmd": "zellij",
+"cat": "Shells",
+"summary": "A terminal workspace that is easy to learn",
+"from": {
+"pacman": "zellij",
+"brew": "zellij",
+"cargo": "zellij",
+"snap": "zellij"
+}
+},
+{
+"name": "tealdeer",
+"cmd": "tldr",
+"cat": "Shells",
+"summary": "Short examples for every command",
+"from": {
+"apt": "tealdeer",
+"dnf": "tealdeer",
+"pacman": "tealdeer",
+"zypper": "tealdeer",
+"apk": "tealdeer",
+"brew": "tealdeer",
+"cargo": "tealdeer",
+"scoop": "tealdeer"
+}
+},
+{
+"name": "direnv",
+"cmd": "direnv",
+"cat": "Shells",
+"summary": "Settings that change with the folder you're in",
+"from": {
+"apt": "direnv",
+"dnf": "direnv",
+"pacman": "direnv",
+"zypper": "direnv",
+"apk": "direnv",
+"brew": "direnv",
+"winget": "direnv.direnv",
+"scoop": "direnv"
+}
+},
+{
+"name": "GNU parallel",
+"cmd": "parallel",
+"cat": "Shells",
+"summary": "Do many jobs at once",
+"from": {
+"apt": "parallel",
+"dnf": "parallel",
+"pacman": "parallel",
+"zypper": "gnu_parallel",
+"apk": "parallel",
+"brew": "parallel"
+}
+},
+{
+"name": "Neovim",
+"cmd": "nvim",
+"cat": "Editors",
+"summary": "A modern Vim",
+"from": {
+"apt": "neovim",
+"dnf": "neovim",
+"pacman": "neovim",
+"zypper": "neovim",
+"apk": "neovim",
+"brew": "neovim",
+"winget": "Neovim.Neovim",
+"scoop": "neovim",
+"choco": "neovim"
+}
+},
+{
+"name": "Vim",
+"cmd": "vim",
+"cat": "Editors",
+"summary": "The classic keyboard editor",
+"from": {
+"apt": "vim",
+"dnf": "vim-enhanced",
+"pacman": "vim",
+"zypper": "vim",
+"apk": "vim",
+"brew": "vim",
+"winget": "vim.vim",
+"scoop": "vim",
+"choco": "vim"
+}
+},
+{
+"name": "micro",
+"cmd": "micro",
+"cat": "Editors",
+"summary": "An editor with the shortcuts you already know",
+"from": {
+"apt": "micro",
+"dnf": "micro",
+"pacman": "micro",
+"zypper": "micro-editor",
+"apk": "micro",
+"brew": "micro",
+"winget": "zyedidia.micro",
+"scoop": "micro",
+"choco": "micro"
+}
+},
+{
+"name": "nano",
+"cmd": "nano",
+"cat": "Editors",
+"summary": "A small, simple editor",
+"from": {
+"apt": "nano",
+"dnf": "nano",
+"pacman": "nano",
+"zypper": "nano",
+"apk": "nano",
+"brew": "nano"
+}
+},
+{
+"name": "Helix",
+"cmd": "hx",
+"cat": "Editors",
+"summary": "An editor with everything built in",
+"from": {
+"dnf": "helix",
+"pacman": "helix",
+"zypper": "helix",
+"apk": "helix",
+"brew": "helix",
+"winget": "Helix.Helix",
+"scoop": "helix",
+"choco": "helix"
+}
+},
+{
+"name": "Emacs",
+"cmd": "emacs",
+"cat": "Editors",
+"summary": "An editor you can turn into anything",
+"from": {
+"apt": "emacs-nox",
+"dnf": "emacs-nox",
+"pacman": "emacs-nox",
+"zypper": "emacs-nox",
+"apk": "emacs-nox",
+"brew": "emacs"
+}
+},
+{
+"name": "Git",
+"cmd": "git",
+"cat": "Development",
+"summary": "Keeps every version of your files",
+"from": {
+"apt": "git",
+"dnf": "git",
+"pacman": "git",
+"zypper": "git",
+"apk": "git",
+"brew": "git",
+"winget": "Git.Git",
+"scoop": "git",
+"choco": "git"
+}
+},
+{
+"name": "GitHub CLI",
+"cmd": "gh",
+"cat": "Development",
+"summary": "GitHub from the terminal",
+"from": {
+"apt": "gh",
+"dnf": "gh",
+"pacman": "github-cli",
+"zypper": "gh",
+"apk": "github-cli",
+"brew": "gh",
+"winget": "GitHub.cli",
+"scoop": "gh",
+"choco": "gh"
+}
+},
+{
+"name": "lazygit",
+"cmd": "lazygit",
+"cat": "Development",
+"summary": "Git with buttons, in the terminal",
+"from": {
+"apt": "lazygit",
+"pacman": "lazygit",
+"zypper": "lazygit",
+"apk": "lazygit",
+"brew": "lazygit",
+"winget": "JesseDuffield.lazygit",
+"scoop": "lazygit",
+"choco": "lazygit"
+}
+},
+{
+"name": "delta",
+"cmd": "delta",
+"cat": "Development",
+"summary": "Prettier changes in Git",
+"from": {
+"apt": "git-delta",
+"dnf": "git-delta",
+"pacman": "git-delta",
+"zypper": "git-delta",
+"apk": "delta",
+"brew": "git-delta",
+"cargo": "git-delta",
+"winget": "dandavison.delta",
+"scoop": "delta",
+"choco": "delta"
+}
+},
+{
+"name": "jq",
+"cmd": "jq",
+"cat": "Development",
+"summary": "Read and change JSON",
+"from": {
+"apt": "jq",
+"dnf": "jq",
+"pacman": "jq",
+"zypper": "jq",
+"apk": "jq",
+"brew": "jq",
+"winget": "jqlang.jq",
+"scoop": "jq",
+"choco": "jq"
+}
+},
+{
+"name": "just",
+"cmd": "just",
+"cat": "Development",
+"summary": "Run a project's commands",
+"from": {
+"apt": "just",
+"dnf": "just",
+"pacman": "just",
+"zypper": "just",
+"apk": "just",
+"brew": "just",
+"cargo": "just",
+"winget": "Casey.Just",
+"scoop": "just",
+"choco": "just"
+}
+},
+{
+"name": "hyperfine",
+"cmd": "hyperfine",
+"cat": "Development",
+"summary": "Measure how long commands take",
+"from": {
+"apt": "hyperfine",
+"dnf": "hyperfine",
+"pacman": "hyperfine",
+"zypper": "hyperfine",
+"apk": "hyperfine",
+"brew": "hyperfine",
+"cargo": "hyperfine",
+"winget": "sharkdp.hyperfine",
+"scoop": "hyperfine"
+}
+},
+{
+"name": "Tokei",
+"cmd": "tokei",
+"cat": "Development",
+"summary": "Count the lines of code in a project",
+"from": {
+"apt": "tokei",
+"dnf": "tokei",
+"pacman": "tokei",
+"apk": "tokei",
+"brew": "tokei",
+"cargo": "tokei",
+"scoop": "tokei"
+}
+},
+{
+"name": "ShellCheck",
+"cmd": "shellcheck",
+"cat": "Development",
+"summary": "Finds mistakes in shell scripts",
+"from": {
+"apt": "shellcheck",
+"dnf": "ShellCheck",
+"pacman": "shellcheck",
+"zypper": "ShellCheck",
+"apk": "shellcheck",
+"brew": "shellcheck",
+"winget": "koalaman.shellcheck",
+"scoop": "shellcheck",
+"choco": "shellcheck"
+}
+},
+{
+"name": "CMake",
+"cmd": "cmake",
+"cat": "Development",
+"summary": "Builds C and C++ projects",
+"from": {
+"apt": "cmake",
+"dnf": "cmake",
+"pacman": "cmake",
+"zypper": "cmake",
+"apk": "cmake",
+"brew": "cmake",
+"winget": "Kitware.CMake",
+"scoop": "cmake",
+"choco": "cmake"
+}
+},
+{
+"name": "SQLite",
+"cmd": "sqlite3",
+"cat": "Development",
+"summary": "A small database in one file",
+"from": {
+"apt": "sqlite3",
+"dnf": "sqlite",
+"pacman": "sqlite",
+"zypper": "sqlite3",
+"apk": "sqlite",
+"brew": "sqlite",
+"winget": "SQLite.SQLite",
+"scoop": "sqlite",
+"choco": "sqlite"
+}
+},
+{
+"name": "Node.js",
+"cmd": "node",
+"cat": "Development",
+"summary": "Runs JavaScript outside the browser",
+"from": {
+"apt": "nodejs",
+"dnf": "nodejs",
+"pacman": "nodejs",
+"zypper": "nodejs-default",
+"apk": "nodejs",
+"brew": "node",
+"winget": "OpenJS.NodeJS.LTS",
+"scoop": "nodejs-lts",
+"choco": "nodejs-lts"
+}
+},
+{
+"name": "pipx",
+"cmd": "pipx",
+"cat": "Development",
+"summary": "Installs Python apps, each on its own",
+"from": {
+"apt": "pipx",
+"dnf": "pipx",
+"pacman": "python-pipx",
+"zypper": "python3-pipx",
+"apk": "pipx",
+"brew": "pipx",
+"scoop": "pipx"
+}
+},
+{
+"name": "uv",
+"cmd": "uv",
+"cat": "Development",
+"summary": "A very fast Python installer",
+"from": {
+"dnf": "uv",
+"pacman": "uv",
+"zypper": "uv",
+"apk": "uv",
+"brew": "uv",
+"pipx": "uv",
+"winget": "astral-sh.uv",
+"scoop": "uv"
+}
+},
+{
+"name": "entr",
+"cmd": "entr",
+"cat": "Development",
+"summary": "Run a command when a file changes",
+"from": {
+"apt": "entr",
+"dnf": "entr",
+"pacman": "entr",
+"zypper": "entr",
+"apk": "entr",
+"brew": "entr"
+}
+},
+{
+"name": "curl",
+"cmd": "curl",
+"cat": "Internet",
+"summary": "Talk to any web address",
+"from": {
+"apt": "curl",
+"dnf": "curl",
+"pacman": "curl",
+"zypper": "curl",
+"apk": "curl",
+"brew": "curl",
+"winget": "cURL.cURL",
+"scoop": "curl",
+"choco": "curl"
+}
+},
+{
+"name": "Wget",
+"cmd": "wget",
+"cat": "Internet",
+"summary": "Download files and whole sites",
+"from": {
+"apt": "wget",
+"dnf": "wget2-wget",
+"pacman": "wget",
+"zypper": "wget",
+"apk": "wget",
+"brew": "wget",
+"winget": "JernejSimoncic.Wget",
+"scoop": "wget",
+"choco": "wget"
+}
+},
+{
+"name": "aria2",
+"cmd": "aria2c",
+"cat": "Internet",
+"summary": "Quick downloads, also torrents",
+"from": {
+"apt": "aria2",
+"dnf": "aria2",
+"pacman": "aria2",
+"zypper": "aria2",
+"apk": "aria2",
+"brew": "aria2",
+"winget": "aria2.aria2",
+"scoop": "aria2",
+"choco": "aria2"
+}
+},
+{
+"name": "HTTPie",
+"cmd": "http",
+"cat": "Internet",
+"summary": "Try out web services",
+"from": {
+"apt": "httpie",
+"dnf": "httpie",
+"pacman": "httpie",
+"zypper": "httpie",
+"apk": "httpie",
+"brew": "httpie",
+"pipx": "httpie",
+"scoop": "httpie",
+"choco": "httpie"
+}
+},
+{
+"name": "xh",
+"cmd": "xh",
+"cat": "Internet",
+"summary": "Like HTTPie, but quicker",
+"from": {
+"apt": "xh",
+"dnf": "xh",
+"pacman": "xh",
+"apk": "xh",
+"brew": "xh",
+"cargo": "xh",
+"winget": "ducaale.xh",
+"scoop": "xh"
+}
+},
+{
+"name": "Mosh",
+"cmd": "mosh",
+"cat": "Internet",
+"summary": "Remote terminals that survive bad Wi-Fi",
+"from": {
+"apt": "mosh",
+"dnf": "mosh",
+"pacman": "mosh",
+"zypper": "mosh",
+"apk": "mosh",
+"brew": "mosh"
+}
+},
+{
+"name": "MTR",
+"cmd": "mtr",
+"cat": "Internet",
+"summary": "See where a connection gets slow",
+"from": {
+"apt": "mtr",
+"dnf": "mtr",
+"pacman": "mtr",
+"zypper": "mtr",
+"apk": "mtr",
+"brew": "mtr"
+}
+},
+{
+"name": "w3m",
+"cmd": "w3m",
+"cat": "Internet",
+"summary": "A web browser in the terminal",
+"from": {
+"apt": "w3m",
+"dnf": "w3m",
+"pacman": "w3m",
+"zypper": "w3m",
+"apk": "w3m",
+"brew": "w3m"
+}
+},
+{
+"name": "Newsboat",
+"cmd": "newsboat",
+"cat": "Internet",
+"summary": "Reads news feeds",
+"from": {
+"apt": "newsboat",
+"dnf": "newsboat",
+"pacman": "newsboat",
+"zypper": "newsboat",
+"apk": "newsboat",
+"brew": "newsboat",
+"snap": "newsboat"
+}
+},
+{
+"name": "WeeChat",
+"cmd": "weechat",
+"cat": "Internet",
+"summary": "Chat on IRC",
+"from": {
+"apt": "weechat",
+"dnf": "weechat",
+"pacman": "weechat",
+"zypper": "weechat",
+"apk": "weechat",
+"brew": "weechat"
+}
+},
+{
+"name": "speedtest-cli",
+"cmd": "speedtest-cli",
+"cat": "Internet",
+"summary": "How fast your internet is",
+"from": {
+"apt": "speedtest-cli",
+"dnf": "speedtest-cli",
+"pacman": "speedtest-cli",
+"apk": "speedtest-cli",
+"brew": "speedtest-cli",
+"pipx": "speedtest-cli"
+}
+},
+{
+"name": "FFmpeg",
+"cmd": "ffmpeg",
+"cat": "Media",
+"summary": "Convert any sound or video",
+"from": {
+"apt": "ffmpeg",
+"dnf": "ffmpeg-free",
+"pacman": "ffmpeg",
+"zypper": "ffmpeg",
+"apk": "ffmpeg",
+"brew": "ffmpeg",
+"winget": "Gyan.FFmpeg",
+"scoop": "ffmpeg",
+"choco": "ffmpeg"
+}
+},
+{
+"name": "yt-dlp",
+"cmd": "yt-dlp",
+"cat": "Media",
+"summary": "Save videos from the web",
+"from": {
+"apt": "yt-dlp",
+"dnf": "yt-dlp",
+"pacman": "yt-dlp",
+"zypper": "yt-dlp",
+"apk": "yt-dlp",
+"brew": "yt-dlp",
+"pipx": "yt-dlp",
+"winget": "yt-dlp.yt-dlp",
+"scoop": "yt-dlp",
+"choco": "yt-dlp"
+}
+},
+{
+"name": "ImageMagick",
+"cmd": "magick",
+"cat": "Media",
+"summary": "Change pictures in bulk",
+"from": {
+"apt": "imagemagick",
+"dnf": "ImageMagick",
+"pacman": "imagemagick",
+"zypper": "ImageMagick",
+"apk": "imagemagick",
+"brew": "imagemagick",
+"winget": "ImageMagick.ImageMagick",
+"scoop": "imagemagick",
+"choco": "imagemagick"
+}
+},
+{
+"name": "ExifTool",
+"cmd": "exiftool",
+"cat": "Media",
+"summary": "See and remove hidden details in photos",
+"from": {
+"apt": "libimage-exiftool-perl",
+"dnf": "perl-Image-ExifTool",
+"pacman": "perl-image-exiftool",
+"zypper": "exiftool",
+"apk": "exiftool",
+"brew": "exiftool",
+"winget": "OliverBetz.ExifTool",
+"scoop": "exiftool",
+"choco": "exiftool"
+}
+},
+{
+"name": "cmus",
+"cmd": "cmus",
+"cat": "Media",
+"summary": "A small music player",
+"from": {
+"apt": "cmus",
+"dnf": "cmus",
+"pacman": "cmus",
+"zypper": "cmus",
+"apk": "cmus",
+"brew": "cmus"
+}
+},
+{
+"name": "CAVA",
+"cmd": "cava",
+"cat": "Media",
+"summary": "Bars that dance to your music",
+"from": {
+"apt": "cava",
+"dnf": "cava",
+"pacman": "cava",
+"zypper": "cava",
+"brew": "cava"
+}
+},
+{
+"name": "Pandoc",
+"cmd": "pandoc",
+"cat": "Media",
+"summary": "Turn any document into another kind",
+"from": {
+"apt": "pandoc",
+"dnf": "pandoc",
+"pacman": "pandoc-cli",
+"zypper": "pandoc-cli",
+"apk": "pandoc-cli",
+"brew": "pandoc",
+"winget": "JohnMacFarlane.Pandoc",
+"scoop": "pandoc",
+"choco": "pandoc"
+}
+},
+{
+"name": "Chafa",
+"cmd": "chafa",
+"cat": "Media",
+"summary": "Pictures in the terminal",
+"from": {
+"apt": "chafa",
+"dnf": "chafa",
+"pacman": "chafa",
+"zypper": "chafa",
+"apk": "chafa",
+"brew": "chafa",
+"winget": "hpjansson.Chafa",
+"scoop": "chafa"
+}
+},
+{
+"name": "age",
+"cmd": "age",
+"cat": "Security",
+"summary": "Simple file encryption",
+"from": {
+"apt": "age",
+"dnf": "age",
+"pacman": "age",
+"zypper": "age",
+"apk": "age",
+"brew": "age",
+"winget": "FiloSottile.age",
+"scoop": "age"
+}
+},
+{
+"name": "GnuPG",
+"cmd": "gpg",
+"cat": "Security",
+"summary": "Encrypt and sign files and email",
+"from": {
+"apt": "gnupg",
+"dnf": "gnupg2",
+"pacman": "gnupg",
+"zypper": "gpg2",
+"apk": "gnupg",
+"brew": "gnupg",
+"winget": "GnuPG.GnuPG",
+"scoop": "gnupg",
+"choco": "gnupg"
+}
+},
+{
+"name": "pass",
+"cmd": "pass",
+"cat": "Security",
+"summary": "Passwords in encrypted files",
+"from": {
+"apt": "pass",
+"dnf": "pass",
+"pacman": "pass",
+"zypper": "password-store",
+"apk": "pass",
+"brew": "pass"
+}
+},
+{
+"name": "Nmap",
+"cmd": "nmap",
+"cat": "Security",
+"summary": "See the devices and open doors in your network",
+"from": {
+"apt": "nmap",
+"dnf": "nmap",
+"pacman": "nmap",
+"zypper": "nmap",
+"apk": "nmap",
+"brew": "nmap",
+"winget": "Insecure.Nmap",
+"scoop": "nmap",
+"choco": "nmap"
+}
+},
+{
+"name": "WireGuard tools",
+"cmd": "wg",
+"cat": "Security",
+"summary": "Set up a WireGuard VPN",
+"from": {
+"apt": "wireguard-tools",
+"dnf": "wireguard-tools",
+"pacman": "wireguard-tools",
+"zypper": "wireguard-tools",
+"apk": "wireguard-tools",
+"brew": "wireguard-tools"
+}
+},
+{
+"name": "Podman",
+"cmd": "podman",
+"cat": "Servers",
+"summary": "Run containers without a background service",
+"from": {
+"apt": "podman",
+"dnf": "podman",
+"pacman": "podman",
+"zypper": "podman",
+"apk": "podman",
+"brew": "podman",
+"winget": "RedHat.Podman",
+"scoop": "podman",
+"choco": "podman-cli"
+}
+},
+{
+"name": "Docker",
+"cmd": "docker",
+"cat": "Servers",
+"summary": "Run containers",
+"from": {
+"apt": "docker.io",
+"dnf": "moby-engine",
+"pacman": "docker",
+"zypper": "docker",
+"apk": "docker"
+}
+},
+{
+"name": "Ansible",
+"cmd": "ansible",
+"cat": "Servers",
+"summary": "Set up many computers from one file",
+"from": {
+"apt": "ansible",
+"dnf": "ansible",
+"pacman": "ansible",
+"zypper": "ansible",
+"apk": "ansible",
+"brew": "ansible",
+"pipx": "ansible"
+}
+},
+{
+"name": "Hugo",
+"cmd": "hugo",
+"cat": "Servers",
+"summary": "Makes websites from text files",
+"from": {
+"apt": "hugo",
+"dnf": "hugo",
+"pacman": "hugo",
+"zypper": "hugo",
+"apk": "hugo",
+"brew": "hugo",
+"winget": "Hugo.Hugo.Extended",
+"scoop": "hugo-extended",
+"choco": "hugo-extended"
+}
+},
+{
+"name": "Taskwarrior",
+"cmd": "task",
+"cat": "Everyday",
+"summary": "A to-do list",
+"from": {
+"apt": "taskwarrior",
+"dnf": "task",
+"pacman": "task",
+"zypper": "taskwarrior",
+"apk": "task",
+"brew": "task"
+}
+},
+{
+"name": "khal",
+"cmd": "khal",
+"cat": "Everyday",
+"summary": "Your calendar",
+"from": {
+"apt": "khal",
+"dnf": "khal",
+"pacman": "khal",
+"zypper": "khal",
+"apk": "khal",
+"brew": "khal",
+"pipx": "khal"
+}
+},
+{
+"name": "Qalculate",
+"cmd": "qalc",
+"cat": "Everyday",
+"summary": "A calculator that knows units and currencies",
+"from": {
+"apt": "qalc",
+"dnf": "qalculate",
+"pacman": "libqalculate",
+"zypper": "qalculate",
+"apk": "libqalculate",
+"brew": "libqalculate"
+}
+},
+{
+"name": "Translate Shell",
+"cmd": "trans",
+"cat": "Everyday",
+"summary": "Translate words and sentences",
+"from": {
+"apt": "translate-shell",
+"dnf": "translate-shell",
+"pacman": "translate-shell",
+"zypper": "translate-shell",
+"brew": "translate-shell"
+}
+},
+{
+"name": "cmatrix",
+"cmd": "cmatrix",
+"cat": "Fun",
+"summary": "Green letters falling down",
+"from": {
+"apt": "cmatrix",
+"dnf": "cmatrix",
+"pacman": "cmatrix",
+"zypper": "cmatrix",
+"apk": "cmatrix",
+"brew": "cmatrix"
+}
+},
+{
+"name": "cowsay",
+"cmd": "cowsay",
+"cat": "Fun",
+"summary": "A cow says what you type",
+"from": {
+"apt": "cowsay",
+"dnf": "cowsay",
+"pacman": "cowsay",
+"zypper": "cowsay",
+"apk": "cowsay",
+"brew": "cowsay",
+"npm": "cowsay"
+}
+},
+{
+"name": "FIGlet",
+"cmd": "figlet",
+"cat": "Fun",
+"summary": "Big letters made of small ones",
+"from": {
+"apt": "figlet",
+"dnf": "figlet",
+"pacman": "figlet",
+"zypper": "figlet",
+"apk": "figlet",
+"brew": "figlet"
+}
+}
+]

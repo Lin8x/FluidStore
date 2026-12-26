@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 const SOCKET: &str = "fluidstore-android";
 const SETUP: &str = include_str!("../../../scripts/setup-waydroid.sh");
+const PLAY: &str = include_str!("../../../scripts/setup-waydroid-play.sh");
 const SOON: Duration = Duration::from_secs(20);
 
 /// Android apps are only offered where Waydroid can run them.
@@ -39,8 +40,86 @@ pub fn state(r: &dyn Runner) -> Value {
         || r.read(&Plan::new("modinfo", &["binder_linux"]), SOON).is_ok();
     json!({
         "possible": possible(), "ready": ready(r), "installed": r.has("waydroid"), "kernel": kernel,
-        "wayland": wayland(), "window": wayland() || r.has("weston"), "script": r.has("apt-get") && r.has("pkexec"),
+        "wayland": wayland(), "window": wayland() || r.has("weston"), "script": r.has("apt-get") && r.has("pkexec"), "play": play(), "graphics": nvidia(),
     })
+}
+
+/// True when the Android that is set up is the one with Google Play in it.
+fn play() -> bool {
+    std::fs::read_to_string("/var/lib/waydroid/waydroid.cfg")
+        .is_ok_and(|t| t.lines().any(|l| l.starts_with("system_ota") && l.contains("GAPPS")))
+}
+
+/// "nvidia" when that is the only graphics card, which Waydroid can't use.
+fn nvidia() -> &'static str {
+    let l: Vec<String> = std::fs::read_dir("/sys/class/drm")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|f| f.file_name().to_string_lossy().starts_with("renderD"))
+        .filter_map(|f| std::fs::read_to_string(f.path().join("device/vendor")).ok())
+        .collect();
+    if !l.is_empty() && l.iter().all(|v| v.trim() == "0x10de") {
+        "nvidia"
+    } else {
+        ""
+    }
+}
+
+/// Swaps Android for the one with Google Play. The Android in use now is kept next to it.
+pub fn play_setup() -> Plan {
+    Plan::new("bash", &["-c", PLAY, "setup-waydroid-play"]).admin()
+}
+
+/// The number Google wants before it lets this Android sign in. Reading it needs an administrator.
+pub fn play_number(r: &dyn Runner, tell: Tell, stop: &AtomicBool) -> Result<String, Error> {
+    start(r, tell, stop)?;
+    let mut out = String::new();
+    let p = Plan::new("bash", &["-c", PLAY, "setup-waydroid-play", "--number"]).admin();
+    r.change(
+        &p,
+        &mut |p| {
+            out.push_str(&p.out);
+            tell(p);
+        },
+        stop,
+    )?;
+    out.lines()
+        .filter_map(|l| l.trim().strip_prefix("number="))
+        .map(str::trim)
+        .find(|n| n.len() > 9 && n.chars().all(|c| c.is_ascii_digit()))
+        .map(String::from)
+        .ok_or_else(|| {
+            Error::Failed(
+                "Android has no number yet. Open Google Play once, wait a minute, then try again.".into(),
+            )
+        })
+}
+
+/// Opens Google Play inside Android: one app's page, or a search.
+pub fn play_open(r: &dyn Runner, id: &str, words: &str) -> Result<(), Error> {
+    let to = if !id.is_empty() {
+        format!("market://details?id={}", crate::source::check_id(id)?)
+    } else {
+        let w: String = words
+            .chars()
+            .take(100)
+            .flat_map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    vec![c]
+                } else {
+                    c.to_string()
+                        .bytes()
+                        .flat_map(|b| format!("%{b:02X}").chars().collect::<Vec<_>>())
+                        .collect()
+                }
+            })
+            .collect();
+        format!("market://search?q={w}&c=apps")
+    };
+    start(r, &mut |_| {}, &AtomicBool::new(false))?;
+    say(r, &["app", "intent", "android.intent.action.VIEW", &to]);
+    Ok(())
 }
 
 /// Installs Waydroid and its Android on Debian and Ubuntu. The whole script travels with the command,
@@ -62,7 +141,7 @@ fn start(r: &dyn Runner, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
         // Someone closed Android's window. It can't draw into a new one, so it has to start again.
         close(r)?;
     }
-    tell(Progress { percent: None, step: "Starting Android".into() });
+    tell(Progress { percent: None, step: "Starting Android".into(), ..Default::default() });
     // Waydroid shares this with Android and stops without a word when it's missing.
     if !dir.join("pulse/native").exists() {
         return Err(Error::Failed("Android needs a sound server, and none is running. Install pipewire-pulse or PulseAudio, sign in again, then try once more.".into()));
@@ -163,9 +242,11 @@ pub fn here(menu: &Menu, apps: &[Apk], saved: &Value) -> Vec<Package> {
         Some((e, e.path.file_name()?.to_str()?.strip_prefix("waydroid.")?.strip_suffix(".desktop")?))
     });
     l.map(|(e, id)| {
-        let a = apps.iter().find(|a| a.id == id);
+        // Which catalog it came from was written down. Older notes don't say, so the first one counts.
+        let from = note(saved, id).map(|n| n["repo"].as_str().unwrap_or(""));
+        let a = from.and_then(|f| apps.iter().find(|a| a.id == id && (f.is_empty() || a.repo == f)));
         let base = a.map(fdroid::package).unwrap_or(Package {
-            source: "fdroid".into(),
+            source: from.filter(|f| !f.is_empty()).map_or("android".into(), fdroid::source),
             id: id.into(),
             name: e.name.clone(),
             what: "android".into(),
@@ -187,7 +268,7 @@ fn note<'a>(saved: &'a Value, id: &str) -> Option<&'a Value> {
 
 pub fn updates(here: &[Package], apps: &[Apk], saved: &Value) -> Vec<Package> {
     let l = here.iter().filter_map(|p| {
-        let a = apps.iter().find(|a| a.id == p.id)?;
+        let a = apps.iter().find(|a| a.id == p.id && fdroid::source(&a.repo) == p.source)?;
         // The number decides: two versions can carry the same name.
         (a.number > note(saved, &p.id)?["number"].as_u64()?)
             .then(|| Package { new_version: a.version.clone(), ..p.clone() })
@@ -206,7 +287,7 @@ pub fn install(r: &dyn Runner, a: &Apk, dir: &Path, tell: Tell, stop: &AtomicBoo
                 "The download doesn't match what the catalog says, so it was thrown away.".into(),
             ));
         }
-        tell(Progress { percent: Some(100), step: "Installing in Android".into() });
+        tell(Progress { percent: Some(100), step: "Installing in Android".into(), ..Default::default() });
         // Waking it up first also makes the time below mean something.
         let had = list(r).contains(&a.id);
         let before = changed(&a.id);
@@ -239,7 +320,7 @@ pub fn install(r: &dyn Runner, a: &Apk, dir: &Path, tell: Tell, stop: &AtomicBoo
     if done.as_ref().is_err_and(|e| *e != Error::Stopped) {
         report(r);
     }
-    done.map(|_| json!({ "android": a.id, "version": a.version, "number": a.number }))
+    done.map(|_| json!({ "android": a.id, "version": a.version, "number": a.number, "repo": a.repo }))
 }
 
 pub fn remove(r: &dyn Runner, id: &str, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
@@ -252,7 +333,11 @@ pub fn remove(r: &dyn Runner, id: &str, tell: Tell, stop: &AtomicBool) -> Result
     }
     // Waydroid's own way doesn't always work. Then Android asks the person in its own window.
     log::note(&format!("{id} is still in Android, so Android asks to remove it"));
-    tell(Progress { percent: None, step: "Press OK in the Android window to remove it".into() });
+    tell(Progress {
+        percent: None,
+        step: "Press OK in the Android window to remove it".into(),
+        ..Default::default()
+    });
     say(r, &["app", "intent", "android.intent.action.DELETE", &format!("package:{id}")]);
     wait(stop, Duration::from_secs(90), gone).unwrap_or_else(|| {
         report(r);

@@ -1,5 +1,7 @@
 //! Every source that works through a command-line tool.
-use crate::source::{check_id, clean_words, Action, Can, Error, Kind, Package, Plan, Query, Source};
+use crate::source::{
+    check_id, check_version, clean_words, Action, Can, Error, Kind, Package, Plan, Query, Source,
+};
 use serde_json::Value;
 
 type R<T> = Result<T, Error>;
@@ -16,6 +18,8 @@ struct Tool {
     updates: &'static [&'static str],
     search: &'static [&'static str],
     install: &'static [&'static str],
+    /// The same with `{version}`. Empty when the source only has the newest.
+    exact: &'static [&'static str],
     update: &'static [&'static str],
     update_all: &'static [&'static str],
     remove: &'static [&'static str],
@@ -46,6 +50,7 @@ const NONE: Tool = Tool {
     updates: &[],
     search: &[],
     install: &[],
+    exact: &[],
     update: &[],
     update_all: &[],
     remove: &[],
@@ -62,35 +67,35 @@ const NONE: Tool = Tool {
 
 #[rustfmt::skip]
 static TOOLS: &[Tool] = &[
-    // Flatpak and snapd ask for permission themselves.
+    // Flatpak asks for permission itself. snapd only does that in a terminal, so it gets the prompt here.
     Tool { id: "flatpak", name: "Flatpak", program: "flatpak", can: HOLDS,
         installed: &["flatpak", "list", "--app", "--columns=application,name,version,origin"],
-        updates: &["flatpak", "remote-ls", "--updates", "--app", "--columns=application,name,version,origin"],
+        updates: &["flatpak", "remote-ls", "--updates", "--app", "--columns=application,name,version,origin,download-size"],
         search: &["flatpak", "search", "--columns=application,name,version,remotes,description", "{q}"],
         install: &["flatpak", "install", "-y", "--noninteractive", "{origin}", "{id}"],
         update: &["flatpak", "update", "-y", "--noninteractive", "{id}"],
         update_all: &["flatpak", "update", "-y", "--noninteractive"],
         remove: &["flatpak", "uninstall", "-y", "--noninteractive", "{id}"],
         purge: &["flatpak", "uninstall", "-y", "--noninteractive", "--delete-data", "{id}"], held: &["flatpak", "mask"], hold: &["flatpak", "mask", "{id}"], unhold: &["flatpak", "mask", "--remove", "{id}"], info: &["flatpak", "info", "{id}"], parse: flatpak, ..NONE },
-    Tool { id: "snap", name: "Snap Store", program: "snap", can: HOLDS,
+    Tool { id: "snap", name: "Snap Store", program: "snap", can: HOLDS, admin: true,
         installed: &["snap", "list"], updates: &["snap", "refresh", "--list"], search: &["snap", "find", "{q}"],
         install: &["snap", "install", "{id}"], update: &["snap", "refresh", "{id}"], update_all: &["snap", "refresh"],
         remove: &["snap", "remove", "{id}"], purge: &["snap", "remove", "--purge", "{id}"], held: &["snap", "list"], hold: &["snap", "refresh", "--hold", "{id}"], unhold: &["snap", "refresh", "--unhold", "{id}"], info: &["snap", "info", "{id}"], parse: snap, ..NONE },
     Tool { id: "apt", name: "APT", kind: Kind::System, program: "apt-get", can: &[Search, List, Updates, Install, Update, Remove, Info, Hold, Refresh], admin: true,
         installed: &["dpkg-query", "-W", "-f=${db:Status-Abbrev}\\t${binary:Package}\\t${Version}\\t${binary:Summary}\\n"],
         updates: &["apt", "list", "--upgradable"], search: &["apt-cache", "search", "--", "{q}"],
-        install: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "-y", "--", "{id}"], update: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "--only-upgrade", "-y", "--", "{id}"],
+        install: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "-y", "--", "{id}"], exact: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "-y", "--allow-downgrades", "--", "{id}={version}"], update: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "--only-upgrade", "-y", "--", "{id}"],
         update_all: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "upgrade", "--with-new-pkgs", "-y"],
         remove: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "remove", "-y", "--", "{id}"], purge: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "purge", "-y", "--", "{id}"], held: &["apt-mark", "showhold"], hold: &["apt-mark", "hold", "--", "{id}"], unhold: &["apt-mark", "unhold", "--", "{id}"], info: &["apt-cache", "show", "--no-all-versions", "--", "{id}"], refresh: &["apt-get", "update"], parse: apt, ..NONE },
     Tool { id: "dnf", name: "DNF", kind: Kind::System, program: "dnf", can: FULL, admin: true, ok: &[100],
         installed: &["rpm", "-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{SUMMARY}\\n"],
         updates: &["dnf", "-q", "check-update"], search: &["dnf", "-q", "search", "{q}"],
-        install: &["dnf", "install", "-y", "--", "{id}"], update: &["dnf", "upgrade", "-y", "--", "{id}"],
+        install: &["dnf", "install", "-y", "--", "{id}"], exact: &["dnf", "install", "-y", "--", "{id}-{version}"], update: &["dnf", "upgrade", "-y", "--", "{id}"],
         update_all: &["dnf", "upgrade", "-y"], remove: &["dnf", "remove", "-y", "--", "{id}"], info: &["dnf", "-q", "info", "--", "{id}"], parse: dnf, ..NONE },
     Tool { id: "zypper", name: "Zypper", kind: Kind::System, program: "zypper", can: &[Search, List, Updates, Install, Update, Remove, Info, Refresh], admin: true, ok: &[100, 101, 104],
         installed: &["rpm", "-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{SUMMARY}\\n"],
         updates: &["zypper", "-q", "--non-interactive", "list-updates"], search: &["zypper", "-q", "--non-interactive", "search", "{q}"],
-        install: &["zypper", "--non-interactive", "install", "--", "{id}"], update: &["zypper", "--non-interactive", "update", "--", "{id}"],
+        install: &["zypper", "--non-interactive", "install", "--", "{id}"], exact: &["zypper", "--non-interactive", "install", "--oldpackage", "--", "{id}={version}"], update: &["zypper", "--non-interactive", "update", "--", "{id}"],
         update_all: &["zypper", "--non-interactive", "update"], remove: &["zypper", "--non-interactive", "remove", "--", "{id}"], info: &["zypper", "-q", "--non-interactive", "info", "--", "{id}"], refresh: &["zypper", "--non-interactive", "refresh"], parse: zypper, ..NONE },
     // Arch doesn't support updating one package on its own, so every update is a full one.
     Tool { id: "pacman", name: "Pacman", kind: Kind::System, program: "pacman", can: FULL, admin: true, ok: &[1],
@@ -114,7 +119,7 @@ static TOOLS: &[Tool] = &[
         installed: &["winget", "list", "--accept-source-agreements", "--disable-interactivity"],
         updates: &["winget", "upgrade", "--accept-source-agreements", "--disable-interactivity"],
         search: &["winget", "search", "--query", "{q}", "--accept-source-agreements", "--disable-interactivity"],
-        install: &["winget", "install", "--id", "{id}", "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
+        install: &["winget", "install", "--id", "{id}", "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"], exact: &["winget", "install", "--id", "{id}", "--exact", "--version", "{version}", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
         update: &["winget", "upgrade", "--id", "{id}", "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
         update_all: &["winget", "upgrade", "--all", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"],
         remove: &["winget", "uninstall", "--id", "{id}", "--exact", "--silent", "--disable-interactivity"], held: &["winget", "pin", "list", "--disable-interactivity"], hold: &["winget", "pin", "add", "--id", "{id}", "--exact", "--disable-interactivity", "--accept-source-agreements"], unhold: &["winget", "pin", "remove", "--id", "{id}", "--exact", "--disable-interactivity"], info: &["winget", "show", "--id", "{id}", "--exact", "--accept-source-agreements", "--disable-interactivity"], parse: winget, ..NONE },
@@ -124,19 +129,19 @@ static TOOLS: &[Tool] = &[
         remove: &["scoop", "uninstall", "{id}"], purge: &["scoop", "uninstall", "--purge", "{id}"], held: &["scoop", "list"], hold: &["scoop", "hold", "{id}"], unhold: &["scoop", "unhold", "{id}"], info: &["scoop", "info", "{id}"], refresh: &["scoop", "update"], parse: scoop, ..NONE },
     Tool { id: "choco", name: "Chocolatey", program: "choco", can: HOLDS, admin: true, ok: &[2],
         installed: &["choco", "list", "-r"], updates: &["choco", "outdated", "-r"], search: &["choco", "search", "{q}", "-r"],
-        install: &["choco", "install", "{id}", "-y"], update: &["choco", "upgrade", "{id}", "-y"], update_all: &["choco", "upgrade", "all", "-y"],
+        install: &["choco", "install", "{id}", "-y"], exact: &["choco", "install", "{id}", "--version", "{version}", "-y"], update: &["choco", "upgrade", "{id}", "-y"], update_all: &["choco", "upgrade", "all", "-y"],
         remove: &["choco", "uninstall", "{id}", "-y"], held: &["choco", "pin", "list", "-r"], hold: &["choco", "pin", "add", "-n={id}"], unhold: &["choco", "pin", "remove", "-n={id}"], info: &["choco", "info", "{id}"], parse: choco, ..NONE },
     Tool { id: "cargo", name: "Cargo", kind: Kind::Dev, program: "cargo", can: &[Search, List, Install, Update, Remove, Info],
         installed: &["cargo", "install", "--list"], search: &["cargo", "search", "--limit", "50", "--", "{q}"],
-        install: &["cargo", "install", "--locked", "--", "{id}"], update: &["cargo", "install", "--locked", "--", "{id}"],
+        install: &["cargo", "install", "--locked", "--", "{id}"], exact: &["cargo", "install", "--locked", "--", "{id}@{version}"], update: &["cargo", "install", "--locked", "--", "{id}"],
         remove: &["cargo", "uninstall", "--", "{id}"], info: &["cargo", "info", "{id}"], parse: cargo, ..NONE },
     Tool { id: "npm", name: "npm", kind: Kind::Dev, program: "npm", can: FULL, ok: &[1],
         installed: &["npm", "ls", "-g", "--json", "--depth=0"], updates: &["npm", "outdated", "-g", "--json"],
-        search: &["npm", "search", "--json", "--", "{q}"], install: &["npm", "install", "-g", "--", "{id}"],
+        search: &["npm", "search", "--json", "--", "{q}"], install: &["npm", "install", "-g", "--", "{id}"], exact: &["npm", "install", "-g", "--", "{id}@{version}"],
         update: &["npm", "install", "-g", "--", "{id}@latest"], update_all: &["npm", "update", "-g"],
         remove: &["npm", "uninstall", "-g", "--", "{id}"], info: &["npm", "view", "{id}"], parse: npm, ..NONE },
     Tool { id: "pipx", name: "pipx", kind: Kind::Dev, program: "pipx", can: &[List, Install, Update, Remove],
-        installed: &["pipx", "list", "--json"], install: &["pipx", "install", "{id}"], update: &["pipx", "upgrade", "{id}"],
+        installed: &["pipx", "list", "--json"], install: &["pipx", "install", "{id}"], exact: &["pipx", "install", "{id}=={version}"], update: &["pipx", "upgrade", "{id}"],
         update_all: &["pipx", "upgrade-all"], remove: &["pipx", "uninstall", "{id}"], parse: pipx, ..NONE },
     Tool { id: "docker", name: "Docker Hub", kind: Kind::Servers, program: "docker", can: &[Search, List, Install, Update, Remove],
         installed: &["docker", "image", "ls", "--format", "{{json .}}"], search: &["docker", "search", "--format", "{{json .}}", "--limit", "50", "--", "{q}"],
@@ -210,6 +215,15 @@ impl Source for Tool {
                 }
                 self.plan(self.install, check_id(id)?, origin, "")
             }
+            Action::Exact { id, origin, version } => {
+                if !origin.is_empty() {
+                    check_id(origin)?;
+                }
+                let t: Vec<String> = self.exact.iter().map(|a| a.replace("{version}", version)).collect();
+                let t: Vec<&str> = t.iter().map(String::as_str).collect();
+                check_version(version)?;
+                self.plan(&t, check_id(id)?, origin, "")
+            }
             Action::Update { id } => self.plan(self.update, check_id(id)?, "", ""),
             Action::Refresh => self.plan(self.refresh, "", "", ""),
             Action::UpdateAll => self.plan(self.update_all, "", "", ""),
@@ -225,6 +239,30 @@ impl Source for Tool {
         p.ok = vec![];
         Ok(p)
     }
+    fn admin(&self) -> bool {
+        self.admin
+    }
+    fn exact(&self) -> bool {
+        // Flatpak names builds instead of versions; the engine asks for those itself.
+        !self.exact.is_empty() || self.id == "flatpak"
+    }
+}
+
+/// Everything from several sources with one password. Only fixed commands from the table above end up
+/// in it, never a name or anything else from outside.
+pub fn together(ids: &[&str]) -> R<Plan> {
+    let mut script = String::from("bad=0\n");
+    let l: Vec<&Tool> =
+        TOOLS.iter().filter(|t| t.admin && !t.update_all.is_empty() && ids.contains(&t.id)).collect();
+    if l.is_empty() {
+        return Err(Error::Unsupported);
+    }
+    for t in l {
+        let line: Vec<String> = t.update_all.iter().map(|a| format!("'{a}'")).collect();
+        script += &format!("echo '== {} =='\n{} || bad=1\n", t.name, line.join(" "));
+    }
+    script += "exit $bad\n";
+    Ok(Plan::new("sh", &["-c", &script]).admin())
 }
 
 pub fn all() -> impl Iterator<Item = &'static dyn Source> {
@@ -301,6 +339,7 @@ fn flatpak(src: &str, q: &Query, out: &str) -> R<Vec<Package>> {
             p.summary = c.get(4).unwrap_or(&"").trim().into();
             if *q == Query::Updates {
                 p.new_version = std::mem::take(&mut p.version);
+                p.size = std::mem::take(&mut p.summary).replace('\u{a0}', " ");
             }
             Some(p)
         })

@@ -80,8 +80,15 @@ fn main() {
                 eprint!("\r{n:>3}%  {:<60.60}", p.step);
             }
         })
-    } else if cmd == "plan" && ["fluid", "link", "web", "fdroid"].contains(&w(1).as_str()) {
-        return println!("This would {} {} from its GitHub releases.\nAdd --yes to do it.", w(0), w(2));
+    } else if cmd == "plan"
+        && (["fluid", "link", "web", "kde", "gnome"].contains(&w(1).as_str())
+            || fluidstore_core::fdroid::is(&w(1)))
+    {
+        return println!(
+            "This would {} {} straight from where it is published.\nAdd --yes to do it.",
+            w(0),
+            w(2)
+        );
     } else {
         app.call(&cmd, &args)
     };

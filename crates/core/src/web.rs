@@ -114,7 +114,7 @@ pub fn package(s: &Site) -> Package {
         name: s.name.clone(),
         summary: s.summary.clone(),
         what: "web".into(),
-        icon: format!("web:{}", s.color),
+        icon: format!("sites/{}.png", slug(&s.url)),
         ..Default::default()
     }
 }
@@ -136,10 +136,10 @@ pub fn search(q: &str) -> Vec<Package> {
 /// Web apps that FluidStore put on this computer.
 pub fn here(menu: &Menu, saved: &serde_json::Value) -> Vec<Package> {
     let p = |url: &str, name: &str, icon: String| Package {
-        icon: if icon.is_empty() {
-            sites().iter().find(|s| s.url == url).map(|s| format!("web:{}", s.color)).unwrap_or_default()
-        } else {
-            icon
+        // The icons that come with FluidStore are sharper than what an older version saved.
+        icon: match sites().iter().find(|s| s.url == url) {
+            Some(s) => package(s).icon,
+            None => icon,
         },
         summary: sites()
             .iter()
@@ -186,7 +186,11 @@ pub fn add(r: &dyn Runner, url: &str, name: &str, drawn: &str) -> Result<(), Err
     let name = clean_name(name, &url);
     let (_, cmd) = browser().ok_or_else(|| Error::Failed("Web apps need Chrome, Chromium, Edge, Brave or Vivaldi on this computer. Get one first, then try again.".into()))?;
     let io = |e: std::io::Error| Error::Failed(format!("The web app couldn't be saved: {e}"));
-    let png = site_icon(r, &url);
+    let png = drawn
+        .strip_prefix("data:image/png;base64,")
+        .and_then(|b| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b).ok())
+        .filter(|b| b.len() < 1 << 20 && png_size(b).is_some())
+        .or_else(|| site_icon(r, &url));
     if cfg!(windows) {
         return add_windows(r, &url, &name, &cmd[0], png);
     }
@@ -233,21 +237,21 @@ pub fn remove(menu: &Menu, url: &str, name: &str) -> Result<(), Error> {
 
 // ---- the site's own icon ----
 
-/// Finds the biggest PNG the page offers. Nothing here is needed: without it the drawn icon is used.
+/// Finds the biggest icon the page offers and finishes it, so it fills its rounded square.
+/// Nothing here is needed: without it the drawn icon is used.
 fn site_icon(r: &dyn Runner, url: &str) -> Option<Vec<u8>> {
     let page = r.fetch(url, None).unwrap_or_default();
     let base = format!("https://{}", host(url));
     let mut todo = icon_links(&page, &base);
     todo.push(format!("{base}/apple-touch-icon.png"));
+    todo.push(format!("{base}/favicon.ico"));
     let tmp = std::env::temp_dir().join(format!("fluidstore-icon-{}-{}", std::process::id(), slug(url)));
-    let got = todo.into_iter().take(5).find_map(|u| {
+    let got = todo.into_iter().take(6).find_map(|u| {
         r.download(&u, &tmp, &mut |_| {}, &AtomicBool::new(false)).ok()?;
         if std::fs::metadata(&tmp).ok()?.len() > 1 << 20 {
             return None;
         }
-        std::fs::read(&tmp)
-            .ok()
-            .filter(|b| png_size(b).is_some_and(|(w, h)| w == h && (48..=1024).contains(&w)))
+        crate::picture::finish(&std::fs::read(&tmp).ok()?)
     });
     let _ = std::fs::remove_file(tmp);
     got
@@ -276,7 +280,7 @@ fn icon_links(page: &str, base: &str) -> Vec<String> {
             let rel = attr(t, "rel")?.to_lowercase();
             let href = attr(t, "href")?.replace("&amp;", "&");
             let touch = rel.contains("apple-touch-icon") && !rel.contains("mask");
-            if !touch && !(rel.split_whitespace().any(|r| r == "icon") && href.contains(".png")) {
+            if !touch && !(rel.split_whitespace().any(|r| r == "icon") && !href.contains(".svg")) {
                 return None;
             }
             let size = attr(t, "sizes")
@@ -378,6 +382,14 @@ mod tests {
     }
 
     #[test]
+    fn every_site_has_its_picture() {
+        let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/app");
+        for s in sites() {
+            assert!(d.join(package(s).icon).is_file(), "{}", s.name);
+        }
+    }
+
+    #[test]
     fn addresses_cannot_carry_commands() {
         assert_eq!(check("example.org").unwrap(), "https://example.org/");
         assert_eq!(check("https://example.org/a?b=c&d=1").unwrap(), "https://example.org/a?b=c&d=1");
@@ -404,7 +416,14 @@ mod tests {
     #[test]
     fn finds_the_sites_icon() {
         let l = icon_links("<head><link rel=\"icon\" href='/f.ico'><LINK rel=\"icon\" sizes=\"192x192\" href=\"/big.png?a=1&amp;b=2\"><link href=//cdn.example.org/t.png rel=apple-touch-icon><link rel=\"apple-touch-icon\" href=\"data:x\">", "https://example.org");
-        assert_eq!(l, ["https://example.org/big.png?a=1&b=2", "https://cdn.example.org/t.png"]);
+        assert_eq!(
+            l,
+            [
+                "https://example.org/big.png?a=1&b=2",
+                "https://cdn.example.org/t.png",
+                "https://example.org/f.ico"
+            ]
+        );
         let mut p = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
         p.extend([0, 0, 0, 180, 0, 0, 0, 180]);
         assert_eq!(png_size(&p), Some((180, 180)));

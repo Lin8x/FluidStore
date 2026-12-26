@@ -39,6 +39,19 @@ pub fn latest(r: &dyn Runner, repo: &str) -> Result<Release, Error> {
     read_release(&r.fetch(&format!("https://api.github.com/repos/{repo}/releases/latest"), None)?)
 }
 
+/// One older release, by its version.
+pub fn exactly(r: &dyn Runner, repo: &str, version: &str) -> Result<Release, Error> {
+    let v = crate::source::check_version(version)?;
+    let get = |t: &str| r.fetch(&format!("https://api.github.com/repos/{repo}/releases/tags/{t}"), None);
+    let t = get(&format!("v{v}")).or_else(|_| get(v)).map_err(|e| match e {
+        Error::Failed(m) if m.contains("404") => {
+            Error::Failed(format!("The project doesn't offer version {v} any more."))
+        }
+        e => e,
+    })?;
+    read_release(&t)
+}
+
 pub fn read_release(out: &str) -> Result<Release, Error> {
     let v: Value = serde_json::from_str(out).map_err(|e| Error::Unreadable(e.to_string()))?;
     let tag = v["tag_name"].as_str().ok_or_else(|| Error::Unreadable("the release has no version".into()))?;
@@ -112,6 +125,8 @@ pub struct Install<'a> {
     /// The AppImage to replace, when the app is already here.
     pub replace: Option<PathBuf>,
     pub icon: Option<&'a str>,
+    /// This version instead of the newest one.
+    pub version: Option<&'a str>,
 }
 
 /// Where AppImages go: the folder the person already uses, or ~/Applications.
@@ -127,8 +142,11 @@ pub fn app_dir() -> Option<PathBuf> {
 }
 
 pub fn install(r: &dyn Runner, a: &Install, tell: Tell, stop: &AtomicBool) -> Result<String, Error> {
-    tell(Progress { percent: Some(0), step: "Looking for the newest version".into() });
-    let rel = latest(r, a.repo)?;
+    tell(Progress { percent: Some(0), step: "Looking for the newest version".into(), ..Default::default() });
+    let rel = match a.version {
+        Some(v) => exactly(r, a.repo, v)?,
+        None => latest(r, a.repo)?,
+    };
     let file = assets::pick(&rel.files, Os::here(), Arch::here(), None)
         .ok_or_else(|| Error::Failed("This release has no file for this device.".into()))?;
     let want = expected(r, &rel, file, a.key)?;
@@ -156,7 +174,7 @@ pub fn install(r: &dyn Runner, a: &Install, tell: Tell, stop: &AtomicBool) -> Re
             "The download doesn't match what the project published, so it was thrown away.".into(),
         ));
     }
-    tell(Progress { percent: Some(100), step: "Installing".into() });
+    tell(Progress { percent: Some(100), step: "Installing".into(), ..Default::default() });
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

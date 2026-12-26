@@ -16,7 +16,7 @@ Find, install, update and manage apps from every source your computer can use.<b
 
 **[Linux](#linux) · [Windows](#windows) · [All releases and downloads](https://github.com/Lin8x/FluidStore/releases)**
 
-<img src="docs/images/screenshot-today.png" width="860" alt="The Today page: the Fluid apps, an app of the day, a game and short lists of apps. Sample data.">
+<img src="docs/images/screenshot-today.png" width="860" alt="The Today page: an app of the day, your own apps and short lists of new ones. Sample data.">
 
 <sub>Sample data. The apps shown are made up.</sub>
 
@@ -32,7 +32,12 @@ Find, install, update and manage apps from every source your computer can use.<b
 * **Manage what you have:** hold a version, change what a Flatpak may reach, remove one app or many.
 * **Opens your apps too,** including all the Fluid apps, and gets the ones you're missing from their signed releases.
 * **Web apps:** YouTube, Instagram, Gmail and 70 more, or any website, in a window of their own. Needs Chrome, Chromium, Edge, Brave or Vivaldi.
-* **Android apps on Linux (new, lightly tested):** free apps from F-Droid and IzzyOnDroid through Waydroid. FluidStore sets it up on Ubuntu and Debian. On X11 they open in one window. NVIDIA cards aren't supported by Waydroid.
+* **Android apps on Linux (new, lightly tested):** apps from F-Droid, IzzyOnDroid and more than a dozen other repositories through Waydroid, or Google Play inside it. FluidStore sets it up on Ubuntu and Debian. On X11 they open in one window. NVIDIA cards aren't supported by Waydroid.
+* **Command line tools:** 90 well-known ones by category, with the command to type.
+* **Made for your desktop:** themes, widgets, icons and wallpapers from the KDE Store on Plasma, and extensions on GNOME.
+* **Updates your way:** by hand, or by themselves as often as you like, also when FluidStore is closed. Watch the live output if you want to.
+* **Catalogs:** turn everything on your computer into one file for another one, kept current or at exact versions where the source still has them.
+* **Your colors:** 16 themes, and every color can be changed.
 * **Something went wrong?** Settings, About and updates, Log has a Copy button.
 * **Add your own:** follow a GitHub project, add a Flatpak remote, or make a catalog of apps to share.
 * **Fits any window,** from phone-sized to ultrawide, with light, dark and true black, large text and full keyboard use.
@@ -45,7 +50,7 @@ It works with 16 package tools today. [All sources and their status](docs/integr
 
 ## Coming later
 
-Android phones, servers, more sources (KDE Store, GNOME extensions, AUR, F-Droid, Microsoft Store and others), plugins, linking devices, and going back to an older version. macOS and iOS aren't planned for now.
+Android phones, servers, more sources (AUR, Microsoft Store, AppImageHub and others), plugins, linking devices, and going back to an older version. macOS and iOS aren't planned for now.
 
 ## Installation
 

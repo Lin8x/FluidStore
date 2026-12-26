@@ -1,6 +1,7 @@
 //! FluidStore's window. The screens (web/app) run in the system webview and reach the engine
 //! (crates/core) through one command, `call`, plus `job` for changes that take a while.
-//! There is no background service: closing the window quits the app.
+//! Closing the window quits the app. For automatic updates the system starts it with --background
+//! every few hours, which looks once without a window and ends.
 
 mod icon;
 mod update;
@@ -30,6 +31,17 @@ const ALLOWED: &[&str] = &[
     "log_clear",
     "android",
     "android_close",
+    "repo_add",
+    "repo_set",
+    "repo_remove",
+    "play_open",
+    "tools",
+    "addons",
+    "addons_list",
+    "use",
+    "github",
+    "schedule",
+    "snapshot",
     "link",
     "plan",
     "open",
@@ -65,16 +77,27 @@ fn job(app: AppHandle, engine: State<'_, Engine>, args: Value) {
     std::thread::spawn(move || {
         let id = args["job"].clone();
         let mut last = (None, String::new());
+        let (mut out, mut sent) = (String::new(), std::time::Instant::now());
         let r = e.job(&args, &mut |p| {
-            // Only what changed: some tools print hundreds of lines a second.
-            if (p.percent, &p.step) != (last.0, &last.1) {
-                last = (p.percent, p.step.clone());
+            // Some tools print hundreds of lines a second, so they travel in bundles.
+            out.push_str(&p.out);
+            let step = if p.step.is_empty() { last.1.clone() } else { p.step };
+            let news = (p.percent, &step) != (last.0, &last.1);
+            if (news && sent.elapsed().as_millis() > 30) || sent.elapsed().as_millis() > 120 {
                 let _ = app.emit(
                     "job",
-                    json!({ "job": id, "state": "running", "percent": p.percent, "step": p.step }),
+                    json!({ "job": id, "state": "running", "percent": p.percent, "step": step, "out": std::mem::take(&mut out) }),
                 );
+                sent = std::time::Instant::now();
             }
+            last = (p.percent, step);
         });
+        if !out.is_empty() {
+            let _ = app.emit(
+                "job",
+                json!({ "job": id, "state": "running", "percent": last.0, "step": last.1, "out": out }),
+            );
+        }
         let _ = app.emit(
             "job",
             match r {
@@ -160,7 +183,36 @@ pub(crate) fn client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
+/// Held while a window or a background look is working, so there is never more than one of them
+/// changing things. The system lets go of it when the program ends, however it ends.
+fn only_one(dir: &Path) -> Option<std::fs::File> {
+    let _ = std::fs::create_dir_all(dir);
+    let f = std::fs::File::create(dir.join("running.lock")).ok()?;
+    f.try_lock().ok().map(|_| f)
+}
+
+/// The same folder Tauri gives the window.
+fn data_dir() -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else {
+        fluidstore_core::desktop::data_home()
+    };
+    Some(base?.join("io.github.lin8x.fluidstore"))
+}
+
+/// What the timer starts: one look for updates, without a window.
+fn background() {
+    let Some(dir) = data_dir() else { return };
+    // An open window looks for updates itself.
+    let Some(_mine) = only_one(&dir) else { return };
+    App::new(Some(dir.join("store.json"))).background();
+}
+
 pub fn run() {
+    if std::env::args().any(|a| a == "--background") {
+        return background();
+    }
     // WebKitGTK's faster drawing path leaves the window empty with some graphics drivers.
     #[cfg(target_os = "linux")]
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
@@ -172,6 +224,9 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let file = app.path().app_data_dir().ok().map(|d| d.join("store.json"));
+            if let Some(f) = file.as_ref().and_then(|f| only_one(f.parent()?)) {
+                app.manage(f);
+            }
             app.manage::<Engine>(Arc::new(App::new(file)));
             update::finish_pending(app.handle());
             icon::start(app.handle());
@@ -202,6 +257,8 @@ mod tests {
         let js = concat!(
             include_str!("../../../../web/app/core.js"),
             include_str!("../../../../web/app/views.js"),
+            include_str!("../../../../web/app/pages.js"),
+            include_str!("../../../../web/app/themes.js"),
             include_str!("../../../../web/app/actions.js")
         );
         let used: Vec<&str> = js.split("call(\"").skip(1).filter_map(|r| r.split('"').next()).collect();

@@ -12,7 +12,7 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 | Fluid apps | Linux, Windows, Android, Server | Lin8x's own apps, straight from their signed releases. | Works. Real installs tried |
 | Flathub | Linux | The main home for Flatpak apps. Sandboxed, and the same on every distribution. | Works. Real installs tried |
 | Other Flatpak remotes | Linux | Flathub beta, Fedora, elementary AppCenter, GNOME Nightly, KDE Nightly, or any remote you add. | Works. Real installs tried |
-| Snap Store | Linux | Canonical's store. Pick a channel, hold updates or go back a revision. | Works for searching, listing and updates. Real installs not tried yet |
+| Snap Store | Linux | Canonical's store. Your system asks for the password. | Works for searching, listing and updates. Real installs not tried yet |
 | AppImageHub | Linux | Single-file apps that run without installing. | Planned |
 | Portable Linux Apps | Linux | The AM database: AppImages and portable builds, updated from their makers. | Planned |
 | Soar packages | Linux | Static, portable binaries and AppImages from pkgforge. | Planned |
@@ -20,10 +20,10 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 | Microsoft Store | Windows | Free Store apps install here. Paid ones open in the Store. | Planned |
 | Scoop | Windows | Portable apps and tools, no administrator needed. Add any bucket. | Built, but tested on made-up output only |
 | Chocolatey | Windows | Community packages, or your own feed. | Works. Real installs tried on Windows in CI |
-| F-Droid | Android | The free and open source Android catalog, built from source. | Planned |
-| IzzyOnDroid | Android | More open source Android apps, straight from their makers. | Planned |
-| Other F-Droid repositories | Android | Guardian Project, microG, or any repository address or QR code. | Planned |
-| Google Play | Android | Opens the app's page in Google Play. Play doesn't let other stores install from it. | Planned, opens there only |
+| F-Droid | Android, Linux | The free and open source Android catalog, built from source. | Works on Linux through Waydroid. The Android app is planned |
+| IzzyOnDroid | Android, Linux | More open source Android apps, straight from their makers. | Works on Linux through Waydroid. The Android app is planned |
+| Other F-Droid repositories | Android, Linux | More than a dozen known ones such as Guardian Project, microG, IronFox and Brave, and any address you add. | New on Linux. Reading all their lists works, real installs aren't tried yet |
+| Google Play | Android, Linux | Play doesn't let other stores install from it. On Linux, FluidStore can swap in the Android that has Google Play, open it and search it, and shows what you installed there. | New on Linux, not tried yet |
 | Accrescent | Android | Opens in Accrescent, a small privacy-focused store. | Planned, opens there only |
 
 ## System packages
@@ -53,8 +53,8 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
-| KDE Store | Linux | Plasma widgets, themes, window rules, wallpapers, icons and cursors. | Planned |
-| GNOME extensions | Linux | Shell extensions, with their settings and on/off switch. | Planned |
+| KDE Store | Linux | Themes, colors, wallpapers, icons, cursors, widgets, window frames, scripts and effects for Plasma. | New. Real installs and removals of nine kinds tried in a container, using them on a real Plasma desktop isn't tried yet |
+| GNOME extensions | Linux | Shell extensions that fit your GNOME version. | Built, but not tried on a real GNOME yet |
 | Cinnamon Spices | Linux | Applets, desklets, extensions and themes for Cinnamon. | Planned |
 | Pling and Xfce, Budgie looks | Linux | Themes, icons and wallpapers for other desktops. | Planned |
 | Open fonts | Linux, Windows | Google Fonts, Fontsource and Nerd Fonts, installed for every app. | Planned |
@@ -124,7 +124,11 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 
 ## What can't be done
 
-* **Google Play** doesn't let other stores install from it, so FluidStore opens the app's Play page.
+* **Google Play** doesn't let other stores install from it. FluidStore opens it, or its page for an app, and you
+  press Install there. Some apps refuse to run on an Android that Google hasn't certified.
+* **Exact versions** only work where the source still has the old one. Snap, Homebrew, Pacman, Alpine, Scoop,
+  the Android catalogs and the desktop add-ons only offer the newest.
+* **System packages** can't update by themselves, because your system asks for the password each time.
 * **Paid Microsoft Store apps, Steam, GOG and Epic** keep buying and updating in their own apps.
   FluidStore shows and launches what you have.
 * **Android** asks you to confirm installs unless Shizuku is set up.

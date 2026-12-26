@@ -8,7 +8,7 @@ pub struct Store {
     data: Mutex<Value>,
 }
 
-const KEYS: &[&str] = &["settings", "history", "links", "catalogs"];
+const KEYS: &[&str] = &["settings", "history", "links", "catalogs", "repos"];
 const HISTORY: usize = 500;
 
 impl Store {
@@ -30,6 +30,11 @@ impl Store {
         Store { path, data: Mutex::new(v) }
     }
 
+    /// The folder everything is kept in.
+    pub fn dir(&self) -> Option<PathBuf> {
+        self.path.as_ref().and_then(|p| p.parent()).map(Into::into)
+    }
+
     pub fn get(&self, key: &str) -> Value {
         self.data.lock().unwrap()[key].clone()
     }
@@ -43,6 +48,19 @@ impl Store {
             return Err("There is nothing saved under that name.".into());
         }
         let mut d = self.data.lock().unwrap();
+        // Automatic updates run in a process of their own and write here too, so take what is newest.
+        if let Some(v) = self
+            .path
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        {
+            for k in KEYS {
+                if !v[k].is_null() {
+                    d[*k] = v[k].clone();
+                }
+            }
+        }
         let out = f(&mut d[key]);
         if let Some(p) = &self.path {
             let e = |e: std::io::Error| e.to_string();

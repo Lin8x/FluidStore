@@ -53,6 +53,15 @@ pub struct Package {
     /// Kept on its version on purpose.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    /// In a catalog: get exactly this version and stay on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact: bool,
+    /// The exact build, for sources that name builds by something other than the version.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub build: String,
+    /// How much an update downloads, in the tool's own words.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub size: String,
 }
 
 /// One command, never a shell line, so nothing in a package name can turn into a command.
@@ -88,12 +97,29 @@ impl Plan {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    Install { id: String, origin: String },
-    Update { id: String },
+    Install {
+        id: String,
+        origin: String,
+    },
+    /// One version only, for sources that keep older ones.
+    Exact {
+        id: String,
+        origin: String,
+        version: String,
+    },
+    Update {
+        id: String,
+    },
     UpdateAll,
     Refresh,
-    Remove { id: String, purge: bool },
-    Hold { id: String, on: bool },
+    Remove {
+        id: String,
+        purge: bool,
+    },
+    Hold {
+        id: String,
+        on: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,6 +169,10 @@ pub trait Source: Send + Sync {
     fn query(&self, q: &Query) -> Result<Plan, Error>;
     fn parse(&self, q: &Query, out: &str) -> Result<Vec<Package>, Error>;
     fn act(&self, a: &Action) -> Result<Plan, Error>;
+    /// Changes need the system's password prompt.
+    fn admin(&self) -> bool;
+    /// Can install one exact version.
+    fn exact(&self) -> bool;
 }
 
 /// Package names go into arguments, so refuse anything that could be read as an option or a path.
@@ -159,4 +189,13 @@ pub fn check_id(id: &str) -> Result<&str, Error> {
 pub fn clean_words(q: &str) -> String {
     let q: String = q.chars().filter(|c| !c.is_control()).take(200).collect();
     q.trim().trim_start_matches('-').trim().to_string()
+}
+
+/// Versions go into arguments too.
+pub fn check_version(v: &str) -> Result<&str, Error> {
+    let ok = !v.is_empty()
+        && v.len() <= 128
+        && v.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && v.chars().all(|c| c.is_ascii_alphanumeric() || "._-+~:".contains(c));
+    ok.then_some(v).ok_or_else(|| Error::Failed(format!("\"{v}\" isn't a version FluidStore can ask for.")))
 }

@@ -10,16 +10,144 @@ use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Repo {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub url: &'static str,
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    #[serde(default)]
+    pub about: String,
+    pub on: bool,
 }
 
-pub const REPOS: &[Repo] = &[
-    Repo { id: "fdroid", name: "F-Droid", url: "https://f-droid.org/repo" },
-    Repo { id: "izzy", name: "IzzyOnDroid", url: "https://apt.izzysoft.de/fdroid/repo" },
+/// Catalogs FluidStore knows, each one checked by hand. The first two are on from the start.
+const KNOWN: &[(&str, &str, &str, &str)] = &[
+    (
+        "fdroid",
+        "F-Droid",
+        "https://f-droid.org/repo",
+        "The biggest catalog of free and open source Android apps, built from source",
+    ),
+    (
+        "izzy",
+        "IzzyOnDroid",
+        "https://apt.izzysoft.de/fdroid/repo",
+        "More open source apps, straight from their makers",
+    ),
+    (
+        "guardian",
+        "Guardian Project",
+        "https://guardianproject.info/fdroid/repo",
+        "Tor Browser, Orbot and other privacy apps",
+    ),
+    ("microg", "microG", "https://microg.org/fdroid/repo", "A free stand-in for Google Play services"),
+    ("ironfox", "IronFox", "https://fdroid.ironfoxoss.org/fdroid/repo", "A private, hardened Firefox"),
+    ("brave", "Brave", "https://brave-browser-apk-release.s3.brave.com/fdroid/repo", "The Brave browser"),
+    (
+        "bitwarden",
+        "Bitwarden",
+        "https://mobileapp.bitwarden.com/fdroid/repo",
+        "The password manager, from its makers",
+    ),
+    (
+        "newpipe",
+        "NewPipe",
+        "https://archive.newpipe.net/fdroid/repo",
+        "Watch YouTube without an account, new versions first",
+    ),
+    (
+        "session",
+        "Session",
+        "https://fdroid.getsession.org/fdroid/repo",
+        "Private messages without a phone number",
+    ),
+    ("molly", "Molly", "https://molly.im/fdroid/foss/fdroid/repo", "A hardened version of Signal"),
+    (
+        "threema",
+        "Threema Libre",
+        "https://releases.threema.ch/fdroid/repo",
+        "The paid messenger, without Google parts",
+    ),
+    ("briar", "Briar", "https://briarproject.org/fdroid/repo", "Messages that work without internet"),
+    ("futo", "FUTO", "https://app.futo.org/fdroid/repo", "Grayjay, a private keyboard and voice input"),
+    ("kde", "KDE for Android", "https://cdn.kde.org/android/stable-releases/fdroid/repo", "KDE's own apps"),
+    (
+        "calyx",
+        "CalyxOS",
+        "https://calyxos.gitlab.io/calyx-fdroid-repo/fdroid/repo",
+        "Apps from the CalyxOS project",
+    ),
+    ("nethunter", "Kali NetHunter", "https://store.nethunter.com/repo", "Security testing tools"),
 ];
+
+/// The known catalogs and the person's own, with what they switched on.
+pub fn repos(saved: &Value) -> Vec<Repo> {
+    let l = saved.as_array().cloned().unwrap_or_default();
+    let state = |id: &str| l.iter().find(|r| r["id"] == id).and_then(|r| r["on"].as_bool());
+    let mut out: Vec<Repo> = KNOWN
+        .iter()
+        .enumerate()
+        .map(|(i, (id, name, url, about))| Repo {
+            id: id.to_string(),
+            name: name.to_string(),
+            url: url.to_string(),
+            about: about.to_string(),
+            on: state(id).unwrap_or(i < 2),
+        })
+        .collect();
+    let own = l.iter().filter_map(|r| serde_json::from_value::<Repo>(r.clone()).ok());
+    out.extend(own.filter(|r| r.id.starts_with("own-") && address(&r.url).is_ok()));
+    out
+}
+
+/// "https://example.org/fdroid/repo?fingerprint=…" to the plain address.
+pub fn address(url: &str) -> Result<String, Error> {
+    let u = url.trim().replacen("fdroidrepos://", "https://", 1);
+    let u = u.split(['?', '#']).next().unwrap_or("").trim_end_matches('/').to_string();
+    let ok = u.strip_prefix("https://").is_some_and(|r| r.contains('.') && r.len() < 300)
+        && u.chars().all(|c| c.is_ascii_alphanumeric() || "-._~:/%".contains(c))
+        && !u.contains("..");
+    ok.then_some(u).ok_or_else(|| {
+        Error::Failed("Paste a repository address that starts with https://, usually ending in /repo.".into())
+    })
+}
+
+/// Looks at someone's repository and gives it an id and a name.
+pub fn meet(r: &dyn Runner, url: &str) -> Result<Repo, Error> {
+    let url = address(url)?;
+    let e: Value = r
+        .fetch(&format!("{url}/entry.json"), None)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or_else(|| {
+            Error::Failed(
+                "There is no F-Droid repository at that address, or it only has the old format.".into(),
+            )
+        })?;
+    if e["index"]["name"].as_str().is_none() {
+        return Err(Error::Failed("That repository's first page can't be read.".into()));
+    }
+    let host = crate::web::host(&url).trim_start_matches("www.").to_string();
+    let slug: String = url[8..]
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .take(60)
+        .collect();
+    Ok(Repo { id: format!("own-{slug}"), about: "Added by you".into(), name: host, url, on: true })
+}
+
+/// The source id of a catalog. "android" is for apps that came from none of them, such as Google Play.
+pub fn source(repo: &str) -> String {
+    if repo == "fdroid" {
+        repo.into()
+    } else {
+        format!("droid-{repo}")
+    }
+}
+
+pub fn is(source: &str) -> bool {
+    source == "fdroid" || source == "android" || source.starts_with("droid-")
+}
 
 /// What the Android system in Waydroid can run: Android 13 on a normal PC or an ARM one.
 const SDK: u32 = 33;
@@ -168,7 +296,7 @@ fn slim(id: &str, repo: &Repo, e: Entry) -> Option<Apk> {
     warn.sort();
     Some(Apk {
         id: id.into(),
-        repo: repo.id.into(),
+        repo: repo.id.clone(),
         name: Some(cut(english(&m.name).trim(), 80)).filter(|n| !n.is_empty()).unwrap_or_else(|| id.into()),
         summary: cut(english(&m.summary).trim(), 160),
         text: cut(&crate::catalog::plain(&english(&m.description).replace('\n', "<br>")), 4000),
@@ -255,29 +383,38 @@ fn saved_at(dir: &Path, repo: &Repo) -> PathBuf {
     dir.join(format!("android-{}.json", repo.id))
 }
 
-/// Everything saved from the last look, both catalogs together. F-Droid's own copy wins.
-pub fn load(dir: &Path) -> Vec<Apk> {
-    let mut seen = std::collections::HashSet::new();
-    let all = REPOS
+/// Everything saved from the last look, all catalogs that are on, in their order.
+pub fn load(dir: &Path, repos: &[Repo]) -> Vec<Apk> {
+    let all = repos
         .iter()
+        .filter(|r| r.on)
         .filter_map(|r| std::fs::read(saved_at(dir, r)).ok())
         .filter_map(|b| serde_json::from_slice::<Saved>(&b).ok());
-    all.flat_map(|s| s.apps).filter(|a| seen.insert(a.id.clone())).collect()
+    all.flat_map(|s| s.apps).collect()
 }
 
 /// Gets the lists again when they changed. True when there is something new.
-pub fn refresh(r: &dyn Runner, dir: &Path, tell: Tell, stop: &AtomicBool) -> Result<bool, Error> {
+pub fn refresh(
+    r: &dyn Runner,
+    dir: &Path,
+    repos: &[Repo],
+    tell: Tell,
+    stop: &AtomicBool,
+) -> Result<bool, Error> {
     std::fs::create_dir_all(dir).map_err(|e| Error::Failed(e.to_string()))?;
     let (mut new, mut trouble) = (false, None);
-    for repo in REPOS {
+    for repo in repos.iter().filter(|r| r.on) {
         match one(r, dir, repo, tell, stop) {
             Ok(n) => new |= n,
             Err(Error::Stopped) => return Err(Error::Stopped),
-            Err(e) => trouble = Some(e),
+            Err(e) => {
+                crate::log::note(&format!("{} didn't answer: {e}", repo.name));
+                trouble = Some(e);
+            }
         }
     }
     match trouble {
-        Some(e) if !new && load(dir).is_empty() => Err(e),
+        Some(e) if !new && load(dir, repos).is_empty() => Err(e),
         _ => Ok(new),
     }
 }
@@ -326,7 +463,7 @@ fn game(a: &Apk) -> bool {
 
 pub fn package(a: &Apk) -> Package {
     Package {
-        source: "fdroid".into(),
+        source: source(&a.repo),
         id: a.id.clone(),
         name: a.name.clone(),
         summary: a.summary.clone(),
@@ -398,6 +535,11 @@ pub fn group(a: &Apk) -> &'static str {
         .map_or("Other", |g| g.0)
 }
 
+/// The same app from several catalogs as one, with every place to get it.
+fn cards(l: Vec<Package>) -> Value {
+    json!(crate::merge::merge(l))
+}
+
 /// Newest first, in the order of the groups. `n` of each, or everything of one group.
 pub fn browse(apps: &[Apk], one: &str, n: usize) -> Value {
     let mut by: HashMap<&str, Vec<&Apk>> = HashMap::new();
@@ -408,12 +550,20 @@ pub fn browse(apps: &[Apk], one: &str, n: usize) -> Value {
     let l = names.filter_map(|g| {
         let mut l = by.remove(g)?;
         l.sort_by_key(|a| std::cmp::Reverse(a.updated));
-        let all = l.len();
+        let all = l.iter().map(|a| &a.id).collect::<std::collections::HashSet<_>>().len();
         // The big list leads with apps that have pictures: they are the ones someone looks after.
         l.sort_by_key(|a| a.shots.is_empty() || a.icon.is_empty());
-        Some(json!({ "group": g, "all": all, "apps": l.into_iter().take(if one.is_empty() { n } else { usize::MAX }).map(package).collect::<Vec<_>>() }))
+        Some(json!({ "group": g, "all": all, "apps": cards(first(l, if one.is_empty() { n } else { usize::MAX })) }))
     });
     json!(l.collect::<Vec<_>>())
+}
+
+/// The first `n` apps with all their copies.
+fn first(l: Vec<&Apk>, n: usize) -> Vec<Package> {
+    let mut seen = std::collections::HashSet::new();
+    let ids: Vec<&str> = l.iter().map(|a| a.id.as_str()).filter(|i| seen.insert(*i)).take(n).collect();
+    let ids: std::collections::HashSet<&str> = ids.into_iter().collect();
+    l.into_iter().filter(|a| ids.contains(a.id.as_str())).map(package).collect()
 }
 
 pub fn search(apps: &[Apk], q: &str) -> Vec<Package> {
@@ -451,7 +601,7 @@ pub fn details(a: &Apk) -> Value {
     json!({
         "name": a.name, "summary": a.summary, "text": a.text, "dev": a.dev, "icon": a.icon, "version": a.version, "license": a.license, "foss": true, "home": a.home, "code": a.code,
         "download": a.size, "updated": a.updated / 1000, "shots": a.shots.iter().map(|u| json!({ "url": u })).collect::<Vec<_>>(), "warn": a.warn, "game": game(a),
-        "releases": [{ "version": a.version, "time": a.updated / 1000, "text": a.notes }], "source": "fdroid", "id": a.id, "type": "android",
+        "releases": [{ "version": a.version, "time": a.updated / 1000, "text": a.notes }], "source": source(&a.repo), "id": a.id, "type": "android",
     })
 }
 
@@ -483,7 +633,7 @@ mod tests {
             version(5, "", 21, "s2", ""),
             version(6, "", 21, "s1", r#","releaseChannels":["Beta"]"#),
         ];
-        let a = read_index(index("org.example.pigment", &l).as_bytes(), &REPOS[0]).unwrap();
+        let a = read_index(index("org.example.pigment", &l).as_bytes(), &repos(&Value::Null)[0]).unwrap();
         assert_eq!(
             (a.len(), a[0].number, a[0].name.as_str(), a[0].version.as_str()),
             (1, 2, "Pigment", "1.2")
@@ -495,14 +645,40 @@ mod tests {
         assert_eq!(group(&a[0]), "Photos and drawing");
         assert!(read_index(
             index("org.example.pigment", &[version(3, "\"mips\"", 21, "s1", "")]).as_bytes(),
-            &REPOS[0]
+            &repos(&Value::Null)[0]
         )
         .unwrap()
         .is_empty());
-        assert!(read_index(index("--bad", &[version(1, "", 21, "s1", "")]).as_bytes(), &REPOS[0])
-            .unwrap()
-            .is_empty());
-        assert!(read_index("{\"packages\":".as_bytes(), &REPOS[0]).is_err());
+        assert!(read_index(
+            index("--bad", &[version(1, "", 21, "s1", "")]).as_bytes(),
+            &repos(&Value::Null)[0]
+        )
+        .unwrap()
+        .is_empty());
+        assert!(read_index("{\"packages\":".as_bytes(), &repos(&Value::Null)[0]).is_err());
+    }
+
+    #[test]
+    fn keeps_known_and_own_repositories_apart() {
+        let l = repos(
+            &json!([{ "id": "izzy", "on": false }, { "id": "microg", "on": true }, { "id": "own-x", "name": "x", "url": "https://x.example/repo", "on": true }, { "id": "own-y", "name": "y", "url": "http://y.example", "on": true }, { "id": "evil", "name": "F-Droid", "url": "https://evil.example", "on": true }]),
+        );
+        let on: Vec<&str> = l.iter().filter(|r| r.on).map(|r| r.id.as_str()).collect();
+        assert_eq!(on, ["fdroid", "microg", "own-x"]);
+        assert_eq!(
+            address("fdroidrepos://a.example/fdroid/repo/?fingerprint=AB").unwrap(),
+            "https://a.example/fdroid/repo"
+        );
+        assert!(address("http://a.example").is_err() && address("https://a.example/../x").is_err());
+        let a = |repo: &str| Apk {
+            id: "org.example.a".into(),
+            repo: repo.into(),
+            name: "A".into(),
+            ..Default::default()
+        };
+        let v = browse(&[a("fdroid"), a("izzy")], "", 6);
+        assert_eq!((v[0]["all"].as_u64(), v[0]["apps"][0]["from"].as_array().unwrap().len()), (Some(1), 2));
+        assert_eq!(v[0]["apps"][0]["from"][1]["source"], "droid-izzy");
     }
 
     #[test]
