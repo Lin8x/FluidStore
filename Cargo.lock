@@ -1540,7 +1540,7 @@ dependencies = [
 
 [[package]]
 name = "fluidstore-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "fluidstore-core",
@@ -1560,7 +1560,7 @@ dependencies = [
 
 [[package]]
 name = "fluidstore-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fluidstore-core",
  "serde_json",
@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "fluidstore-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "image",
