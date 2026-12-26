@@ -233,6 +233,10 @@ pub fn install(r: &dyn Runner, a: &Apk, dir: &Path, tell: Tell, stop: &AtomicBoo
             }))
         })
     });
+    if done.is_ok() {
+        // The app menu entry comes a moment later. Apps without a screen of their own never get one.
+        let _ = wait(stop, Duration::from_secs(12), || changed(&a.id).is_some());
+    }
     let _ = std::fs::remove_file(&file);
     done.map(|_| json!({ "android": a.id, "version": a.version, "number": a.number }))
 }
