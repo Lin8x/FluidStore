@@ -73,6 +73,7 @@ fn start(r: &dyn Runner, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
                     "--width=1100",
                     "--height=760",
                     "--idle-time=0",
+                    "--shell=kiosk-shell.so",
                 ],
             ))?;
             wait(stop, Duration::from_secs(15), || dir.join(SOCKET).exists())
