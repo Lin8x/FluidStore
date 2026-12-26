@@ -5,7 +5,7 @@ set -euo pipefail
 out="$PWD/android-test"; mkdir -p "$out"
 ok() { printf 'ok    %s\n' "$1"; }
 shot() { import -window root "$out/$1.png" 2>/dev/null || true; }
-trap 'set +e; shot end; sudo timeout 15 lxc-start -P /var/lib/waydroid/lxc -n waydroid -F -l DEBUG -o "$out/lxc.log" > "$out/lxc.out" 2>&1; sudo dmesg | tail -40 > "$out/dmesg.txt"; waydroid status || true; sudo cp /var/lib/waydroid/waydroid.log "$out/" 2>/dev/null; sudo timeout 20 waydroid logcat -d > "$out/logcat.txt" 2>&1; sudo chmod -R a+r "$out"' EXIT
+trap 'set +e; shot end; sudo timeout 15 lxc-start -P /var/lib/waydroid/lxc -n waydroid -F -l DEBUG -o "$out/lxc.log" > "$out/lxc.out" 2>&1; sudo dmesg | tail -40 > "$out/dmesg.txt"; waydroid status || true; sudo cp /var/lib/waydroid/waydroid.log "$out/" 2>/dev/null; waydroid --details-to-stdout app remove org.billthefarmer.editor > "$out/remove.txt" 2>&1; sleep 8; waydroid app list > "$out/list.txt" 2>&1; sudo waydroid shell -- pm uninstall org.billthefarmer.editor > "$out/pm.txt" 2>&1; sudo waydroid shell -- pm list packages -3 >> "$out/pm.txt" 2>&1; sudo timeout 20 waydroid shell -- logcat -d > "$out/logcat.txt" 2>&1; sudo chmod -R a+r "$out"' EXIT
 
 sudo apt-get update -q; sudo apt-get install -yq xvfb imagemagick dbus-x11 openbox pipewire-pulse xdotool desktop-file-utils
 sudo modprobe binder_linux
