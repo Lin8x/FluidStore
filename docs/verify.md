@@ -3,6 +3,12 @@
 Every FluidStore release is signed. Check it before you install, especially if you got the
 file from somewhere other than the [releases page](https://github.com/Lin8x/FluidStore/releases).
 
+## Android
+
+The APK is signed with this certificate (SHA-256): `e5d44145c8d10e9cd7ddf021637cf9dd857e363b110ea58e47522000d6d5116f`. Check it with
+`apksigner verify --print-certs FluidStore.apk`, or in the app: Settings, About and updates, Genuine copy.
+Android refuses an update that is signed with another one.
+
 ## The release key
 
 | | |

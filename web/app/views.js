@@ -77,7 +77,7 @@
   const catGrid = () => groups(CATS, "", "list");
   const fam = (on) => `<div class="seg" role="group" aria-label="Sources pages">${[["sources", "Sources"], ["catalogs", "Catalogs"], ["add", "Add your own"]].map(([k, n]) => `<button class="${on === k ? "on" : ""}" ${on === k ? 'aria-current="page"' : ""} ${act("swap", k)}>${n}</button>`).join("")}</div>`;
   const how = (l) => `<ol class="how">${l.map(([gl, c, t, d], i) => `<li>${tile(gl, c, 36)}<div><b>${i + 1}. ${t}</b><p class="mut sm">${d}</p></div></li>`).join("")}</ol>`;
-  const srcSummary = () => { const r = S.sources.filter((s) => s.ready); return `${r.filter((s) => enabled(s.id)).length + 1} on, ${S.sources.length - r.length} more this computer could use`; };
+  const srcSummary = () => { if (FS.phone()) { const l = S.droid?.repos || []; return `${l.filter((x) => x.on).length} of ${l.length} stores on`; } const r = S.sources.filter((s) => s.ready); return `${r.filter((s) => enabled(s.id)).length + 1} on, ${S.sources.length - r.length} more this computer could use`; };
 
   const V = {
     today() {

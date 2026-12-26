@@ -14,7 +14,7 @@ Find, install, update and manage apps from every source your computer can use.<b
 
 [![CI](https://github.com/Lin8x/FluidStore/actions/workflows/ci.yml/badge.svg)](https://github.com/Lin8x/FluidStore/actions/workflows/ci.yml)
 
-**[Linux](#linux) · [Windows](#windows) · [All releases and downloads](https://github.com/Lin8x/FluidStore/releases)**
+**[Linux](#linux) · [Windows](#windows) · [Android](#android) · [All releases and downloads](https://github.com/Lin8x/FluidStore/releases)**
 
 <img src="docs/images/screenshot-today.png" width="860" alt="The Today page: an app of the day, your own apps and short lists of new ones. Sample data.">
 
@@ -22,7 +22,7 @@ Find, install, update and manage apps from every source your computer can use.<b
 
 </div>
 
-**Contents:** [Features](#features) · [Coming later](#coming-later) · [Installation](#installation) ([Linux](#linux) · [Windows](#windows)) · [Updating and uninstalling](#updating-and-uninstalling) · [Verifying downloads](#verifying-downloads) · [Privacy](#privacy) · [Building from source](#building-from-source) · [Documentation](#documentation) · [License](#license)
+**Contents:** [Features](#features) · [Coming later](#coming-later) · [Installation](#installation) ([Linux](#linux) · [Windows](#windows) · [Android](#android)) · [Updating and uninstalling](#updating-and-uninstalling) · [Verifying downloads](#verifying-downloads) · [Privacy](#privacy) · [Building from source](#building-from-source) · [Documentation](#documentation) · [License](#license)
 
 ## Features
 
@@ -50,7 +50,7 @@ It works with 16 package tools today. [All sources and their status](docs/integr
 
 ## Coming later
 
-Android phones, servers, more sources (AUR, Microsoft Store, AppImageHub and others), plugins, linking devices, and going back to an older version. macOS and iOS aren't planned for now.
+Servers, more sources (AUR, Microsoft Store, AppImageHub and others), plugins, linking devices, and going back to an older version. macOS and iOS aren't planned for now.
 
 ## Installation
 
@@ -78,6 +78,14 @@ Windows 10 or 11.
 
 Windows may warn that the publisher is unknown, because the app isn't code-signed yet. [Check the download](docs/verify.md), then choose **More info**, **Run anyway**.
 
+### Android
+
+Android 8 or newer, on phones, tablets and TVs: [**FluidStore.apk**](https://github.com/Lin8x/FluidStore/releases/latest/download/FluidStore.apk)
+
+Open the file and allow your browser to install apps when Android asks. FluidStore needs the same permission the first time you get an app from it. Apps come from F-Droid, IzzyOnDroid, more than a dozen other repositories, GitHub and the Fluid apps. Google Play doesn't let other stores install from it, so FluidStore opens it for you.
+
+Android only updates an app with a copy from the same maker. If you have an app from Google Play, the copy from F-Droid usually can't update it.
+
 ## Updating and uninstalling
 
 FluidStore updates itself: **Settings, About and updates**. It checks at most once a day and asks before it installs anything. Every update is checked against the release key first.
@@ -85,6 +93,7 @@ FluidStore updates itself: **Settings, About and updates**. It checks at most on
 * **Linux script install:** `sh install.sh --uninstall` (add `--purge` to delete its settings too)
 * **Packages:** `sudo apt remove fluid-store` or `sudo dnf remove fluid-store`
 * **Windows:** Settings, Apps, Installed apps
+* **Android:** press and hold the icon, then Uninstall
 
 Your installed apps always stay.
 

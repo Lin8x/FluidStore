@@ -20,8 +20,8 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 | Microsoft Store | Windows | Free Store apps install here. Paid ones open in the Store. | Planned |
 | Scoop | Windows | Portable apps and tools, no administrator needed. Add any bucket. | Built, but tested on made-up output only |
 | Chocolatey | Windows | Community packages, or your own feed. | Works. Real installs tried on Windows in CI |
-| F-Droid | Android, Linux | The free and open source Android catalog, built from source. | Works on Linux through Waydroid. The Android app is planned |
-| IzzyOnDroid | Android, Linux | More open source Android apps, straight from their makers. | Works on Linux through Waydroid. The Android app is planned |
+| F-Droid | Android, Linux | The free and open source Android catalog, built from source. | Works on Android, and on Linux through Waydroid |
+| IzzyOnDroid | Android, Linux | More open source Android apps, straight from their makers. | Works on Android, and on Linux through Waydroid |
 | Other F-Droid repositories | Android, Linux | More than a dozen known ones such as Guardian Project, microG, IronFox and Brave, and any address you add. | New on Linux. Reading all their lists works, real installs aren't tried yet |
 | Google Play | Android, Linux | Play doesn't let other stores install from it. On Linux, FluidStore can swap in the Android that has Google Play, open it and search it, and shows what you installed there. | New on Linux, not tried yet |
 | Accrescent | Android | Opens in Accrescent, a small privacy-focused store. | Planned, opens there only |
