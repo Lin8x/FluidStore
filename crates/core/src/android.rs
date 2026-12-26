@@ -53,11 +53,15 @@ fn start(r: &dyn Runner, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
     if !ready(r) {
         return Err(Error::Failed("Android isn't set up on this computer yet.".into()));
     }
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).ok_or(Error::Unsupported)?;
     if running(r) {
-        return Ok(());
+        if wayland() || dir.join(SOCKET).exists() {
+            return Ok(());
+        }
+        // Someone closed Android's window. It can't draw into a new one, so it has to start again.
+        close(r)?;
     }
     tell(Progress { percent: None, step: "Starting Android".into() });
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).ok_or(Error::Unsupported)?;
     // Waydroid shares this with Android and stops without a word when it's missing.
     if !dir.join("pulse/native").exists() {
         return Err(Error::Failed("Android needs a sound server, and none is running. Install pipewire-pulse or PulseAudio, sign in again, then try once more.".into()));
@@ -103,6 +107,27 @@ fn start(r: &dyn Runner, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
     Ok(())
 }
 
+/// Android goes to sleep when nobody looks at it, and then installs and removals stay half done.
+fn wake(r: &dyn Runner) {
+    let asleep = r.read(&Plan::new("waydroid", &["status"]), SOON).is_ok_and(|o| o.contains("FROZEN"));
+    if asleep {
+        let _ = r.read(
+            &Plan::new(
+                "busctl",
+                &[
+                    "--system",
+                    "call",
+                    "id.waydro.Container",
+                    "/ContainerManager",
+                    "id.waydro.ContainerManager",
+                    "Unfreeze",
+                ],
+            ),
+            SOON,
+        );
+    }
+}
+
 /// Asks again and again until it is true, the time is up (nothing) or the person stops it.
 fn wait(stop: &AtomicBool, most: Duration, mut done: impl FnMut() -> bool) -> Option<Result<(), Error>> {
     let t = Instant::now();
@@ -120,6 +145,7 @@ fn wait(stop: &AtomicBool, most: Duration, mut done: impl FnMut() -> bool) -> Op
 
 /// Package names Android has right now. Empty while it is starting.
 fn list(r: &dyn Runner) -> Vec<String> {
+    wake(r);
     let o = r.read(&Plan::new("waydroid", &["app", "list"]), SOON).unwrap_or_default();
     o.lines().filter_map(|l| l.strip_prefix("packageName: ")).map(|l| l.trim().to_string()).collect()
 }
@@ -183,8 +209,9 @@ pub fn install(r: &dyn Runner, a: &Apk, dir: &Path, tell: Tell, stop: &AtomicBoo
             ));
         }
         tell(Progress { percent: Some(100), step: "Installing in Android".into() });
-        let before = changed(&a.id);
+        // Waking it up first also makes the time below mean something.
         let had = list(r).contains(&a.id);
+        let before = changed(&a.id);
         r.read(
             &Plan::new("waydroid", &["app", "install", &file.to_string_lossy()]),
             Duration::from_secs(120),
@@ -213,6 +240,7 @@ pub fn install(r: &dyn Runner, a: &Apk, dir: &Path, tell: Tell, stop: &AtomicBoo
 pub fn remove(r: &dyn Runner, id: &str, tell: Tell, stop: &AtomicBool) -> Result<(), Error> {
     let id = crate::source::check_id(id)?;
     start(r, tell, stop)?;
+    wake(r);
     r.read(&Plan::new("waydroid", &["app", "remove", id]), Duration::from_secs(60))?;
     wait(stop, Duration::from_secs(30), || !list(r).iter().any(|x| x == id)).unwrap_or_else(|| {
         Err(Error::Failed("Android didn't remove it. Some apps are part of Android itself.".into()))
@@ -227,5 +255,10 @@ pub fn open(r: &dyn Runner, id: &str) -> Result<(), Error> {
 
 /// Closes Android and, on X11, its window.
 pub fn close(r: &dyn Runner) -> Result<(), Error> {
-    r.read(&Plan::new("waydroid", &["session", "stop"]), Duration::from_secs(60)).map(|_| ())
+    r.read(&Plan::new("waydroid", &["session", "stop"]), Duration::from_secs(60))?;
+    if !wayland() {
+        let _ = r.read(&Plan::new("pkill", &["-f", "--", &format!("--socket={SOCKET}")]), SOON);
+        std::thread::sleep(Duration::from_millis(800));
+    }
+    Ok(())
 }

@@ -29,9 +29,14 @@ id=org.billthefarmer.editor
 "$F" install fdroid $id --yes; "$F" installed --only fdroid --json > "$out/installed.json"; grep "$id" "$out/installed.json" >/dev/null; ok "install an Android app"
 shot installed
 "$F" open fdroid $id; sleep 25; shot open; ok "open it"
-# Pretend an older one is here: FluidStore should offer the update and Android should take it.
-sed -i -E 's/"number": [0-9]+/"number": 1/' "$FLUIDSTORE_DATA/store.json"
-"$F" updates --only fdroid --json | grep "$id" >/dev/null; "$F" update fdroid $id --yes; ok "update it"
 "$F" remove fdroid $id --yes; "$F" installed --only fdroid --json > "$out/after.json"; if grep "$id" "$out/after.json" >/dev/null; then exit 1; fi; ok "remove it"
-waydroid session stop; ok "close Android"
+# An older version, put in by hand: FluidStore should offer the update and Android should really take it.
+number() { sudo waydroid shell -- dumpsys package $id | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1; }
+old=$(curl -fsSL "https://f-droid.org/api/v1/packages/$id" | grep -o '"versionCode": *[0-9]*' | grep -o '[0-9]*' | sort -n | head -1); curl -fsSL "https://f-droid.org/repo/${id}_$old.apk" -o /tmp/old.apk
+waydroid app install /tmp/old.apk; sleep 20; echo "older: $(number), wanted $old"; [ "$(number)" = "$old" ]
+echo "{\"links\":[{\"android\":\"$id\",\"version\":\"old\",\"number\":$old}]}" > "$FLUIDSTORE_DATA/store.json"
+"$F" updates --only fdroid --json | grep "$id" >/dev/null; "$F" update fdroid $id --yes; echo "now: $(number)"; [ "$(number)" -gt "$old" ]; ok "update it, and Android agrees"
+# Closing the window by hand must not leave it stuck.
+pkill weston; sleep 2; "$F" open fdroid $id; sleep 20; shot again; ok "open it again after its window was closed"
+waydroid session stop; pkill weston; ok "close Android"
 echo "Android apps work."
