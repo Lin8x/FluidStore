@@ -150,10 +150,21 @@ pub fn is(source: &str) -> bool {
 }
 
 /// What the Android system in Waydroid can run: Android 13 on a normal PC or an ARM one.
-const SDK: u32 = 33;
+static SDK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(33);
+
+static PHONE: AtomicBool = AtomicBool::new(false);
+
+/// FluidStore runs on Android itself: use its version, and call its apps just apps.
+pub fn on_phone(sdk: u32) {
+    SDK.store(sdk, std::sync::atomic::Ordering::Relaxed);
+    PHONE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn processors() -> &'static [&'static str] {
     if cfg!(target_arch = "aarch64") {
         &["arm64-v8a", "armeabi-v7a"]
+    } else if cfg!(target_arch = "arm") {
+        &["armeabi-v7a", "armeabi"]
     } else {
         &["x86_64", "x86"]
     }
@@ -184,6 +195,14 @@ pub struct Apk {
     pub notes: String,
     /// Things F-Droid warns about, such as ads or tracking.
     pub warn: Vec<String>,
+    /// SHA-256 of the certificate it is signed with.
+    #[serde(default)]
+    pub signer: String,
+    #[serde(default)]
+    pub added: i64,
+    /// In how many languages it is described. Well-known apps have many.
+    #[serde(default)]
+    pub known: usize,
 }
 
 type Text = HashMap<String, String>;
@@ -200,6 +219,7 @@ struct Meta {
     web_site: String,
     source_code: String,
     last_updated: i64,
+    added: i64,
     preferred_signer: String,
     screenshots: HashMap<String, HashMap<String, Vec<File>>>,
 }
@@ -273,7 +293,7 @@ fn slim(id: &str, repo: &Repo, e: Entry) -> Option<Apk> {
         .into_values()
         .filter(|v| {
             v.release_channels.is_empty()
-                && v.manifest.uses_sdk.min_sdk_version <= SDK
+                && v.manifest.uses_sdk.min_sdk_version <= SDK.load(std::sync::atomic::Ordering::Relaxed)
                 && v.file.name.ends_with(".apk")
                 && safe(&v.file.name)
                 && v.file.sha256.len() == 64
@@ -296,6 +316,9 @@ fn slim(id: &str, repo: &Repo, e: Entry) -> Option<Apk> {
     warn.sort();
     Some(Apk {
         id: id.into(),
+        signer: v.manifest.signer.sha256.first().map(|s| s.to_lowercase()).unwrap_or_default(),
+        added: m.added,
+        known: m.summary.len().max(m.description.len()),
         repo: repo.id.clone(),
         name: Some(cut(english(&m.name).trim(), 80)).filter(|n| !n.is_empty()).unwrap_or_else(|| id.into()),
         summary: cut(english(&m.summary).trim(), 160),
@@ -469,7 +492,14 @@ pub fn package(a: &Apk) -> Package {
         summary: a.summary.clone(),
         version: a.version.clone(),
         origin: a.repo.clone(),
-        what: "android".into(),
+        what: if !PHONE.load(std::sync::atomic::Ordering::Relaxed) {
+            "android"
+        } else if group(a) == "Games" {
+            "game"
+        } else {
+            "app"
+        }
+        .into(),
         icon: a.icon.clone(),
         ..Default::default()
     }

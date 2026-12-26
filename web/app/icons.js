@@ -38,6 +38,11 @@
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${small ? "92 92 840 840" : "60 60 904 904"}"${size ? ` width="${size}" height="${size}"` : ""}><defs>${defs}</defs>${small ? "" : `<path d="${BODY}" transform="translate(0 14)" fill="#000" opacity=".28" filter="url(#fs)"/>`}<g clip-path="url(#bd)"><path d="${BODY}" fill="url(#bg)"/><rect x="100" y="100" width="824" height="620" fill="url(#gl)"/>${art}<path d="${BODY}" fill="none" stroke="url(#ed)" stroke-width="${small ? 20 : 12}"/></g></svg>`
       .replace(/id="([a-z0-9]+)"/gi, `id="${u}-$1"`).replace(/url\(#([a-z0-9]+)\)/gi, `url(#${u}-$1)`);
   }
-  const api = { list: C.map(({ id, name, idea, bg }) => ({ id, name, idea, bg })), svg, squircle, BG };
+  /** One layer of an Android icon. The system cuts the shape, so the body fills the visible middle of the canvas. */
+  function layer(part, id = "bag") {
+    const c = C.find((x) => x.id === id) || C[0], m = c.make(false), defs = FILTERS + grad("bg", [[0, c.bg[0]], [1, c.bg[1]]]) + m.defs;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-106 -106 1236 1236"><defs>${defs}</defs>${part === "bg" ? `<rect x="-106" y="-106" width="1236" height="1236" fill="url(#bg)"/>` : `<g transform="translate(512 512) scale(.86) translate(-512 -530)">${m.art}</g>`}</svg>`;
+  }
+  const api = { layer, list: C.map(({ id, name, idea, bg }) => ({ id, name, idea, bg })), svg, squircle, BG };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.StoreIcons = api;
 })(this);

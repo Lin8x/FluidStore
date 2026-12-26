@@ -12,6 +12,8 @@ pub enum Os {
 pub enum Arch {
     X64,
     Arm64,
+    /// Older phones and many TV boxes.
+    Arm32,
 }
 
 impl Os {
@@ -29,6 +31,8 @@ impl Arch {
     pub fn here() -> Self {
         if cfg!(target_arch = "aarch64") {
             Arch::Arm64
+        } else if cfg!(target_arch = "arm") {
+            Arch::Arm32
         } else {
             Arch::X64
         }
@@ -99,6 +103,10 @@ fn score(name: &str, os: Os, arch: Arch, system: Option<&str>) -> Option<i32> {
     let x64 = has(&["x64", "amd64"]) || n.contains("x86_64");
     let other = has(&["armeabi", "armv7", "armhf", "i386", "i686", "riscv64", "ppc64le", "s390x"])
         || (n.contains("x86") && !x64);
+    let arm32 = has(&["armeabi", "armv7", "armhf"]) || n.contains("armeabi-v7a");
+    if arch == Arch::Arm32 {
+        return if arm32 { Some(s + 10) } else { (!arm64 && !x64 && !other).then_some(s) };
+    }
     match (arch, arm64, x64) {
         (Arch::Arm64, true, _) | (Arch::X64, _, true) => s += 10,
         (_, false, false) if !other => {} // One file for every processor.

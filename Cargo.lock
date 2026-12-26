@@ -1544,6 +1544,7 @@ version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "fluidstore-core",
+ "fluidstore-phone",
  "hex",
  "pgp",
  "reqwest 0.12.28",
@@ -1578,6 +1579,17 @@ dependencies = [
  "sha2 0.10.9",
  "ureq",
  "windows-registry",
+]
+
+[[package]]
+name = "fluidstore-phone"
+version = "0.4.0"
+dependencies = [
+ "fluidstore-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

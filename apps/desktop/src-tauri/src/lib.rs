@@ -3,11 +3,20 @@
 //! Closing the window quits the app. For automatic updates the system starts it with --background
 //! every few hours, which looks once without a window and ends.
 
+#[cfg(not(target_os = "android"))]
 mod icon;
+#[cfg(target_os = "android")]
+mod phone;
+#[cfg(not(target_os = "android"))]
 mod update;
+#[cfg(target_os = "android")]
+use phone as icon;
+#[cfg(target_os = "android")]
+use phone as update;
 
 use fluidstore_core::app::App;
 use serde_json::{json, Value};
+#[cfg(not(target_os = "android"))]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -108,6 +117,7 @@ fn job(app: AppHandle, engine: State<'_, Engine>, args: Value) {
     });
 }
 
+#[cfg(not(target_os = "android"))]
 /// Folders that hold app icons on Linux. Nothing else on the disk can be shown.
 fn icon_ok(p: &Path) -> bool {
     let Ok(p) = p.canonicalize() else { return false };
@@ -124,6 +134,7 @@ fn icon_ok(p: &Path) -> bool {
 }
 
 /// A local app icon as a data address. An <img> never runs scripts inside an SVG.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 async fn app_icon(path: String) -> Result<String, String> {
     use base64::Engine as _;
@@ -145,6 +156,7 @@ fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+#[cfg(not(target_os = "android"))]
 /// Saves text where the person chooses. False when they closed the window instead.
 #[tauri::command]
 async fn save_file(app: AppHandle, name: String, text: String) -> Result<bool, String> {
@@ -159,6 +171,7 @@ async fn save_file(app: AppHandle, name: String, text: String) -> Result<bool, S
     Ok(true)
 }
 
+#[cfg(not(target_os = "android"))]
 /// Reads a file the person chooses. Nothing when they closed the window instead.
 #[tauri::command]
 async fn open_file(app: AppHandle) -> Result<Option<String>, String> {
@@ -175,6 +188,7 @@ async fn open_file(app: AppHandle) -> Result<Option<String>, String> {
     std::fs::read_to_string(p).map(Some).map_err(|_| "That file isn't text.".into())
 }
 
+#[cfg(not(target_os = "android"))]
 pub(crate) fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent(concat!("FluidStore/", env!("CARGO_PKG_VERSION")))
@@ -183,6 +197,7 @@ pub(crate) fn client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
+#[cfg(not(target_os = "android"))]
 /// Held while a window or a background look is working, so there is never more than one of them
 /// changing things. The system lets go of it when the program ends, however it ends.
 fn only_one(dir: &Path) -> Option<std::fs::File> {
@@ -191,6 +206,7 @@ fn only_one(dir: &Path) -> Option<std::fs::File> {
     f.try_lock().ok().map(|_| f)
 }
 
+#[cfg(not(target_os = "android"))]
 /// The same folder Tauri gives the window.
 fn data_dir() -> Option<PathBuf> {
     let base = if cfg!(windows) {
@@ -201,6 +217,7 @@ fn data_dir() -> Option<PathBuf> {
     Some(base?.join("io.github.lin8x.fluidstore"))
 }
 
+#[cfg(not(target_os = "android"))]
 /// What the timer starts: one look for updates, without a window.
 fn background() {
     let Some(dir) = data_dir() else { return };
@@ -209,7 +226,12 @@ fn background() {
     App::new(Some(dir.join("store.json"))).background();
 }
 
+#[cfg(target_os = "android")]
+use phone::{app_icon, open_file, save_file};
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(not(target_os = "android"))]
     if std::env::args().any(|a| a == "--background") {
         return background();
     }
@@ -218,35 +240,45 @@ pub fn run() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| {
-            let file = app.path().app_data_dir().ok().map(|d| d.join("store.json"));
+    let b = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    #[cfg(not(target_os = "android"))]
+    let b = b.plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(target_os = "android")]
+    let b = b.plugin(fluidstore_phone::init());
+    b.setup(|app| {
+        let file = app.path().app_data_dir().ok().map(|d| d.join("store.json"));
+        #[cfg(not(target_os = "android"))]
+        {
             if let Some(f) = file.as_ref().and_then(|f| only_one(f.parent()?)) {
                 app.manage(f);
             }
             app.manage::<Engine>(Arc::new(App::new(file)));
             update::finish_pending(app.handle());
             icon::start(app.handle());
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
-            call,
-            job,
-            app_icon,
-            open_url,
-            save_file,
-            open_file,
-            icon::set_window_icon,
-            update::install_info,
-            update::update_check,
-            update::update_install,
-            update::self_verify
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running FluidStore");
+        }
+        #[cfg(target_os = "android")]
+        app.manage::<Engine>(Arc::new(
+            App::new(file).on(Box::new(fluidstore_phone::Android::new(app.handle()))),
+        ));
+        Ok(())
+    })
+    .invoke_handler(tauri::generate_handler![
+        call,
+        job,
+        app_icon,
+        open_url,
+        save_file,
+        open_file,
+        #[cfg(target_os = "android")]
+        phone::bars,
+        icon::set_window_icon,
+        update::install_info,
+        update::update_check,
+        update::update_install,
+        update::self_verify
+    ])
+    .run(tauri::generate_context!())
+    .expect("error while running FluidStore");
 }
 
 #[cfg(test)]

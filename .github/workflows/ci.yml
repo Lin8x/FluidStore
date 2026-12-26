@@ -23,6 +23,7 @@ jobs:
       - if: runner.os == 'Windows'
         name: Real installs on Windows
         shell: pwsh
+        env: { FLUIDSTORE_GITHUB_TOKEN: "${{ github.token }}" }
         run: ./scripts/try-installs.ps1
   installs:
     name: Real installs in a container
@@ -32,3 +33,4 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - run: BOX_ARGS=--privileged scripts/box.sh scripts/try-installs.sh
+        env: { FLUIDSTORE_GITHUB_TOKEN: "${{ github.token }}" }

@@ -5,8 +5,8 @@ use crate::run::{Progress, Runner, System};
 use crate::source::{Action, Can, Error, Package, Plan, Query, Source};
 use crate::store::Store;
 use crate::{
-    addons, android, assets, auto, catalog, desktop, fdroid, flatpak, fluid, github, info, log, merge, run,
-    sources, tools, version, web,
+    addons, android, assets, auto, catalog, desktop, fdroid, flatpak, fluid, github, info, log, merge, phone,
+    run, sources, tools, version, web,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -25,6 +25,8 @@ pub struct App {
     /// Where big lists are kept, and the Android catalog once it has been read.
     cache: Option<PathBuf>,
     apks: Mutex<Option<Arc<Vec<fdroid::Apk>>>>,
+    /// Set when FluidStore runs on Android itself.
+    phone: Option<Box<dyn phone::Phone>>,
     /// Nobody is there to type a password, so never ask for one.
     alone: AtomicBool,
 }
@@ -56,6 +58,9 @@ impl App {
         let cache = file.as_ref().and_then(|f| f.parent()).map(|d| d.join("cache"));
         if let Some(t) = file.as_ref().and_then(|f| std::fs::read_to_string(f.with_file_name(TOKEN)).ok()) {
             runner.github(t.trim());
+        } else if let Ok(t) = std::env::var("FLUIDSTORE_GITHUB_TOKEN") {
+            // CI machines share their address, so GitHub's limit for strangers is often used up there.
+            runner.github(t.trim());
         }
         App {
             runner,
@@ -66,7 +71,15 @@ impl App {
             busy: Default::default(),
             stops: Default::default(),
             alone: Default::default(),
+            phone: None,
         }
+    }
+
+    /// The same engine on a phone, where Android installs and lists the apps.
+    pub fn on(mut self, p: Box<dyn phone::Phone>) -> Self {
+        fdroid::on_phone(p.sdk());
+        self.phone = Some(p);
+        self
     }
 
     pub fn call(&self, cmd: &str, a: &Value) -> Result<Value, Error> {
@@ -78,6 +91,18 @@ impl App {
             "installed" => Ok(self.installed(a)),
             "updates" => Ok(self.updates(a)),
             "search" => Ok(self.search(a)),
+            "browse" if self.phone.is_some() => Ok(json!(phone::browse(
+                &self.apks(),
+                text(a, "list"),
+                a["page"].as_u64().unwrap_or(1) as usize
+            )?)),
+            "pick" if self.phone.is_some() => {
+                Ok(phone::pick(&self.apks(), text(a, "day")).map_or(Value::Null, |a| {
+                    let mut v = fdroid::details(a);
+                    v["type"] = json!(fdroid::package(a).what);
+                    v
+                }))
+            }
             "browse" => Ok(json!(catalog::browse(
                 &*self.runner,
                 text(a, "list"),
@@ -95,7 +120,11 @@ impl App {
                 })
                 .collect::<Vec<_>>())),
             "android" => {
-                let mut v = android::state(&*self.runner);
+                let mut v = if self.phone.is_some() {
+                    json!({ "possible": true, "ready": true, "phone": true, "play": true })
+                } else {
+                    android::state(&*self.runner)
+                };
                 let l = self.apks();
                 v["apps"] = json!(l.len());
                 v["groups"] = match text(a, "q") {
@@ -114,6 +143,13 @@ impl App {
                 self.repo(&json!({ "id": text(a, "id"), "on": a["on"] }), false).map(|_| Value::Null)
             }
             "repo_remove" => self.repo(&json!({ "id": text(a, "id") }), true).map(|_| Value::Null),
+            "play_open" if self.phone.is_some() => {
+                let url = match (text(a, "id"), text(a, "q")) {
+                    ("", q) => format!("market://search?c=apps&q={}", encoded(q)),
+                    (id, _) => format!("market://details?id={}", crate::source::check_id(id)?),
+                };
+                self.phone()?.view(&url).map(|_| Value::Null)
+            }
             "play_open" => {
                 android::play_open(&*self.runner, text(a, "id"), text(a, "q")).map(|_| Value::Null)
             }
@@ -300,10 +336,20 @@ impl App {
             }
         }
         self.describe(&mut l);
-        l.extend(self.links_here().into_iter().map(|x| x.0));
+        if self.phone.is_none() {
+            l.extend(self.links_here().into_iter().map(|x| x.0));
+        }
         l.extend(web::here(&Menu::read(&self.dirs), &self.store.get("links")));
         l.extend(self.androids());
         l.extend(addons::here(&self.store.get("links")));
+        if let Some(p) = &self.phone {
+            match p.list() {
+                Ok(x) => l.extend(phone::here(&x, &self.apks(), &self.store.get("links"))),
+                Err(e) => {
+                    problems.push(json!({ "source": "android", "name": "Android", "why": e.to_string() }))
+                }
+            }
+        }
         let stay = self.staying();
         l.iter_mut().filter(|p| stay.contains(&key(p))).for_each(|p| p.held = true);
         problems.retain(|p| p["why"] != "This source can't do that.");
@@ -321,6 +367,9 @@ impl App {
         self.describe(&mut l);
         let saved = self.store.get("links");
         l.extend(android::updates(&self.androids(), &self.apks(), &saved));
+        if let Some(p) = &self.phone {
+            l.extend(phone::updates(&p.list().unwrap_or_default(), &self.apks(), &saved));
+        }
         l.extend(addons::updates(&*self.runner, &addons::here(&saved), &saved));
         for (mut p, repo) in self.links_here() {
             match github::latest(&*self.runner, &repo) {
@@ -383,7 +432,7 @@ impl App {
         if a["only"].as_array().is_none_or(|o| o.iter().any(|x| x == "web")) {
             l.extend(web::search(q));
         }
-        if android::ready(&*self.runner)
+        if (self.phone.is_some() || android::ready(&*self.runner))
             && a["only"].as_array().is_none_or(|o| o.iter().any(|x| x == "fdroid"))
         {
             l.extend(fdroid::search(&self.apks(), q));
@@ -486,8 +535,15 @@ impl App {
             })
         };
         let stay = self.staying();
+        let phone = self.phone.as_ref().map(|p| p.list().unwrap_or_default());
         let l = fluid::APPS.iter().zip(latest).map(|(a, r)| {
-            let here = fluid::here(a, &menu);
+            let here = match &phone {
+                Some(l) => l.iter().find(|i| Some(i.id.as_str()) == phone::fluid(a.id)).map(|i| fluid::Here {
+                    version: i.version.clone(),
+                    ..Default::default()
+                }),
+                None => fluid::here(a, &menu),
+            };
             let (new, file, why) = match r {
                 Some(Ok(r)) => (r.version.clone(), assets::pick(&r.files, assets::Os::here(), assets::Arch::here(), None).cloned(), None),
                 Some(Err(e)) => (String::new(), None, Some(e.to_string())),
@@ -506,7 +562,7 @@ impl App {
                 }
             }
             // FluidStore can replace an AppImage or run a Windows installer. A .deb updates itself.
-            let ours = cfg!(windows) || here.is_none() || size.is_some();
+            let ours = cfg!(windows) || phone.is_some() || here.is_none() || size.is_some();
             let held = stay.contains(&format!("fluid:{}", a.id));
             let app = Package { held, ..fluid::package(a, &old, &new) };
             json!({ "app": app, "installed": here.is_some(), "update": update && ours && !held, "file": file, "can": ours && file.is_some(), "problem": why })
@@ -541,6 +597,11 @@ impl App {
                     ))
                 })
                 .collect();
+        }
+        if let Some(p) = &self.phone {
+            // Without the catalogs, so only apps from links are left with a project.
+            let l = phone::here(&p.list().unwrap_or_default(), &[], &self.store.get("links"));
+            return l.into_iter().filter(|p| p.source == "link").map(|p| (p.clone(), p.id)).collect();
         }
         let menu = Menu::read(&self.dirs);
         menu.entries
@@ -585,7 +646,7 @@ impl App {
             if cfg!(windows) {
                 [".exe", ".msi"].iter().any(|e| f.name.to_lowercase().ends_with(e))
             } else {
-                f.name.to_lowercase().ends_with(".appimage")
+                f.name.to_lowercase().ends_with(if self.phone.is_some() { ".apk" } else { ".appimage" })
             }
         });
         Ok(
@@ -956,7 +1017,7 @@ impl App {
             Arc::new(
                 self.cache
                     .as_ref()
-                    .filter(|_| android::possible())
+                    .filter(|_| android::possible() || self.phone.is_some())
                     .map(|d| fdroid::load(d, &self.repos()))
                     .unwrap_or_default(),
             )
@@ -1003,10 +1064,15 @@ impl App {
                     l.iter().find(|x| x.id == id && fdroid::source(&x.repo) == from).ok_or_else(|| {
                         Error::Failed("This app isn't in the Android catalogs any more.".into())
                     })?;
+                if let Some(p) = &self.phone {
+                    self.hand_over(p.as_ref(), app, &dir, tell, stop)?;
+                    return Ok(json!({ "version": app.version }));
+                }
                 let n = android::install(&*self.runner, app, &dir, tell, stop)?;
                 note(Some(n));
                 return Ok(json!({ "version": app.version }));
             }
+            "remove" if self.phone.is_some() => self.phone()?.remove(crate::source::check_id(id)?)?,
             "remove" => {
                 android::remove(&*self.runner, id, tell, stop)?;
                 note(None);
@@ -1014,6 +1080,106 @@ impl App {
             _ => return Err(Error::Unsupported),
         }
         Ok(Value::Null)
+    }
+
+    fn phone(&self) -> Result<&dyn phone::Phone, Error> {
+        self.phone.as_deref().ok_or(Error::Unsupported)
+    }
+
+    /// Downloads an app from a catalog, checks it, and lets Android install it.
+    fn hand_over(
+        &self,
+        p: &dyn phone::Phone,
+        a: &fdroid::Apk,
+        dir: &std::path::Path,
+        tell: &mut dyn FnMut(Progress),
+        stop: &AtomicBool,
+    ) -> Result<(), Error> {
+        std::fs::create_dir_all(dir).map_err(|e| Error::Failed(e.to_string()))?;
+        let file = dir.join(format!("{}.apk", a.id));
+        let done = self.runner.download(&a.file, &file, tell, stop).and_then(|got| {
+            if got != a.sha256 {
+                return Err(Error::Failed(
+                    "The download doesn't match what the catalog says, so it was thrown away.".into(),
+                ));
+            }
+            tell(Progress {
+                percent: Some(100),
+                step: "Android asks you to confirm".into(),
+                ..Default::default()
+            });
+            p.install(&file)
+        });
+        let _ = std::fs::remove_file(&file);
+        done.map(|_| ())
+    }
+
+    /// Installs, updates or removes a Fluid app or one from a link on a phone.
+    fn release_on_phone(
+        &self,
+        a: &Value,
+        tell: &mut dyn FnMut(Progress),
+        stop: &AtomicBool,
+    ) -> Result<Value, Error> {
+        let (p, src, id) = (self.phone()?, text(a, "source"), text(a, "id"));
+        let app =
+            if src == "fluid" { Some(fluid::get(id).ok_or_else(|| Error::BadId(id.into()))?) } else { None };
+        let repo = match app {
+            Some(f) => f.repo.to_string(),
+            None => github::repo(id).ok_or_else(|| Error::BadId(id.into()))?,
+        };
+        if text(a, "action") == "remove" {
+            return p.remove(&self.package_name(src, id)?).map(|_| Value::Null);
+        }
+        let dir = self.cache.clone().unwrap_or_else(std::env::temp_dir);
+        let slug: String = app.map_or_else(|| repo.to_lowercase().replace('/', "-"), |f| f.id.into());
+        let (file, version) = github::fetch_apk(
+            &*self.runner,
+            &github::Install {
+                id: &slug,
+                name: app.map_or("", |f| f.name),
+                summary: "",
+                repo: &repo,
+                key: app.and_then(|f| f.key),
+                replace: None,
+                icon: None,
+                version: exact(a).then_some(text(a, "version")),
+            },
+            &dir,
+            tell,
+            stop,
+        )?;
+        tell(Progress {
+            percent: Some(100),
+            step: "Android asks you to confirm".into(),
+            ..Default::default()
+        });
+        let done = p.install(&file);
+        let _ = std::fs::remove_file(&file);
+        let pkg = done?;
+        if src == "link" {
+            let _ = self.store.change("links", |l| {
+                if let Some(l) = l.as_array_mut() {
+                    l.retain(|x| x["pkg"] != pkg.as_str());
+                    l.push(json!({ "repo": repo, "pkg": pkg }));
+                }
+            });
+        }
+        Ok(json!({ "version": version }))
+    }
+
+    /// What Android calls an app that FluidStore knows by another id.
+    fn package_name(&self, src: &str, id: &str) -> Result<String, Error> {
+        let missing = || Error::Missing(id.into());
+        match src {
+            "fluid" => phone::fluid(id).map(String::from).ok_or_else(missing),
+            "link" => {
+                let l = self.store.get("links");
+                let x = l.as_array().and_then(|l| l.iter().find(|x| x["repo"] == id && x["pkg"].is_string()));
+                x.map(|x| text(x, "pkg").to_string()).ok_or_else(missing)
+            }
+            _ => crate::source::check_id(id).map(String::from),
+        }
     }
 
     /// Package managers refuse to remove something that is held, and Chocolatey doesn't even say so.
@@ -1052,6 +1218,9 @@ impl App {
 
     /// Installs, updates or removes an app that comes straight from its releases.
     fn release(&self, a: &Value, tell: &mut dyn FnMut(Progress), stop: &AtomicBool) -> Result<Value, Error> {
+        if self.phone.is_some() {
+            return self.release_on_phone(a, tell, stop);
+        }
         let (src, id) = (text(a, "source"), text(a, "id"));
         let menu = Menu::read(&self.dirs);
         let (app, repo) = match src {
@@ -1125,6 +1294,9 @@ impl App {
 
     fn open(&self, a: &Value) -> Result<Value, Error> {
         let (src, id, name) = (text(a, "source"), text(a, "id"), text(a, "name"));
+        if let Some(p) = &self.phone {
+            return p.open(&self.package_name(src, id)?).map(|_| Value::Null);
+        }
         if cfg!(windows) {
             return fluid::open_windows(fluid::get(id).map_or(name, |f| f.name)).map(|_| Value::Null);
         }
@@ -1155,6 +1327,12 @@ impl App {
         }
         desktop::start(&e.exec).map(|_| Value::Null)
     }
+}
+
+/// Letters and digits as they are, everything else as %XX.
+fn encoded(q: &str) -> String {
+    let b = q.bytes().take(200);
+    b.map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 fn key(p: &Package) -> String {
@@ -1427,6 +1605,75 @@ mod tests {
         let all = l.last().unwrap();
         assert!(all.admin && all.args[1].contains("'snap' 'refresh'") && all.args[1].contains("'upgrade'"));
         assert!(!all.args[1].contains("flatpak") && !all.args[1].contains("rm"));
+    }
+
+    /// A phone that writes down what it is asked to do.
+    struct Pocket(Arc<Mutex<Vec<String>>>);
+    impl phone::Phone for Pocket {
+        fn sdk(&self) -> u32 {
+            34
+        }
+        fn list(&self) -> Result<Vec<phone::Installed>, Error> {
+            Ok(vec![phone::Installed {
+                id: "io.github.lin8x.fluidmusic".into(),
+                name: "FluidMusic".into(),
+                version: "0.1".into(),
+                opens: true,
+                ..Default::default()
+            }])
+        }
+        fn install(&self, f: &Path) -> Result<String, Error> {
+            assert_eq!(std::fs::read_to_string(f).unwrap(), "data");
+            self.0.lock().unwrap().push("install".into());
+            Ok("org.example.lantern".into())
+        }
+        fn remove(&self, id: &str) -> Result<(), Error> {
+            self.0.lock().unwrap().push(format!("remove {id}"));
+            Ok(())
+        }
+        fn open(&self, id: &str) -> Result<(), Error> {
+            self.0.lock().unwrap().push(format!("open {id}"));
+            Ok(())
+        }
+        fn view(&self, u: &str) -> Result<(), Error> {
+            self.0.lock().unwrap().push(u.into());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn works_on_a_phone() {
+        let ok = "3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7"; // "data"
+        let rel: &'static str = format!(r#"{{"tag_name":"v2.0","assets":[{{"name":"Lantern.apk","browser_download_url":"https://x/a","size":4,"digest":"sha256:{ok}"}}]}}"#).leak();
+        let log = Arc::new(Mutex::new(vec![]));
+        let a = app(vec![("https://api.github.com/repos/", Ok(rel)), ("https://x/", Ok("data"))])
+            .0
+            .on(Box::new(Pocket(log.clone())));
+        let f = a.call("fluid", &json!({ "check": true })).unwrap();
+        assert_eq!(
+            (f[0]["installed"].as_bool(), f[0]["update"].as_bool(), f[1]["installed"].as_bool()),
+            (Some(true), Some(true), Some(false))
+        );
+        let l = json!({ "source": "link", "action": "install", "id": "someone/lantern" });
+        assert_eq!(a.job(&l, &mut |_| {}).unwrap()["version"], "2.0");
+        assert!(
+            a.job(&json!({ "source": "fluid", "action": "install", "id": "fluidmusic" }), &mut |_| {})
+                .is_err(),
+            "a Fluid app without a signature is refused"
+        );
+        a.call("open", &json!({ "source": "fluid", "id": "fluidmusic" })).unwrap();
+        a.job(&json!({ "source": "link", "action": "remove", "id": "someone/lantern" }), &mut |_| {})
+            .unwrap();
+        a.call("play_open", &json!({ "q": "a b&c" })).unwrap();
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                "install",
+                "open io.github.lin8x.fluidmusic",
+                "remove org.example.lantern",
+                "market://search?c=apps&q=a%20b%26c"
+            ]
+        );
     }
 
     #[test]

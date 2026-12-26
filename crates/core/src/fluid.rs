@@ -32,7 +32,19 @@ pub const APPS: &[App] = &[
     App { id: "fashionablyquick", name: "FashionablyQuick", summary: "Outfits, sorted", repo: "Lin8x/FashionablyQuick", key: Some(include_str!("../keys/FashionablyQuick.asc")) },
 ];
 
+/// FluidStore itself. It isn't in the list, but updates the same way on Android.
+pub const SELF: App = App {
+    id: "fluidstore",
+    name: "FluidStore",
+    summary: "Every app, one store",
+    repo: "Lin8x/FluidStore",
+    key: Some(include_str!("../keys/FluidStore.asc")),
+};
+
 pub fn get(id: &str) -> Option<&'static App> {
+    if id == SELF.id {
+        return Some(&SELF);
+    }
     APPS.iter().find(|a| a.id == id)
 }
 

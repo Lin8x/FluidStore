@@ -1,5 +1,7 @@
 name: Set up FluidStore's tools
 description: Rust, the Tauri command, and the libraries the window needs on Linux.
+inputs:
+  android: { description: Install what the Android app needs instead of the Linux window, default: "false" }
 runs:
   using: composite
   steps:
@@ -7,7 +9,7 @@ runs:
       with: { components: "rustfmt, clippy" }
     - uses: Swatinem/rust-cache@v2
       with: { shared-key: "${{ runner.os }}-${{ runner.arch }}" }
-    - if: runner.os == 'Linux'
+    - if: runner.os == 'Linux' && inputs.android != 'true'
       shell: bash
       run: |
         sudo apt-get update
@@ -18,3 +20,19 @@ runs:
       with: { node-version: 22 }
     - shell: bash
       run: pnpm --dir web install --frozen-lockfile
+    - if: inputs.android == 'true'
+      uses: actions/setup-java@v4
+      with: { distribution: temurin, java-version: "17" }
+    - if: inputs.android == 'true'
+      shell: bash
+      run: |
+        rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+        (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
+        echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+        # Maven Central rate-limits shared CI addresses (HTTP 429). Try Google's mirror of it first.
+        mkdir -p ~/.gradle/init.d
+        cat > ~/.gradle/init.d/mirror.gradle <<'GRADLE'
+        def first = { h -> def m = h.maven { name = "MavenCentralMirror"; url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }; h.remove(m); h.addFirst(m) }
+        beforeSettings { s -> def r = s.pluginManagement.repositories; if (r.isEmpty()) r.gradlePluginPortal(); first(r) }
+        allprojects { buildscript { first(repositories) }; first(repositories) }
+        GRADLE

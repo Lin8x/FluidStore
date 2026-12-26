@@ -1,0 +1,53 @@
+name: Android app
+# Builds the app for an emulator and uses it there: get the list, install an app, open it, remove it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["apps/desktop/**", "crates/core/**", "web/app/**", "web/tests/phone.mjs", "scripts/build.sh", "scripts/android-*.sh", ".github/workflows/phone.yml", ".github/actions/setup/action.yml"]
+concurrency: { group: phone, cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with: { android: "true" }
+      - run: TAURI_ARGS="--debug --target x86_64" scripts/build.sh android
+      - uses: actions/upload-artifact@v4
+        with: { name: phone-apk, path: dist/, retention-days: 7 }
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { api: [29, 35] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: phone-apk, path: dist }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: web/package.json }
+      - run: pnpm --dir web install --frozen-lockfile
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: node web/tests/phone.mjs dist/FluidStore.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "phone-pictures-${{ matrix.api }}", path: test-results/, retention-days: 7, if-no-files-found: ignore }

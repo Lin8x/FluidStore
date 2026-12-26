@@ -78,6 +78,9 @@
         }
       }
     },
+    "android": {
+      "minSdkVersion": 26
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser"

@@ -8,3 +8,6 @@ node_modules/
 *.pem
 .env
 .DS_Store
+/apps/desktop/src-tauri/gen/android/
+/apps/desktop/plugins/phone/android/build/
+/apps/desktop/plugins/phone/android/.tauri/

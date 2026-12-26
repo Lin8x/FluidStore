@@ -22,7 +22,7 @@ const FS = (() => {
 
   // ---- what is known right now ----
   const S = { about: { os: "linux" }, sources: [], inst: null, instMap: {}, byName: {}, upd: null, fluid: null, lists: {}, problems: [], jobs: {}, fail: {}, history: [], links: [], cats: [], stack: [{ v: "today" }], tab: "today", sheet: null, f: {}, sel: null, q: "", ty: "", sf: {}, res: null, page: {}, self: null, first: false, wiz: 0, online: true,
-    outs: {}, checking: false, addons: null, tools: null, gh: null, set: {} };
+    byId: {}, outs: {}, checking: false, addons: null, tools: null, gh: null, set: {} };
   /** Everything Settings can change, as it is on a fresh install. */
   const FRESH = () => ({ theme: "system", day: "light", night: "dark", themes: [], accent: "", density: "Comfortable", ts: 1, hc: false, motion: "Full", every: 24, auto: "tell", bg: false, tell: true, keep: [], ask: true, foss: false, off: [], order: [], icon: "default" });
   Object.assign(S.set, FRESH(), { seen: false, checked: 0, news: "", known: null, no: [] });
@@ -41,6 +41,8 @@ const FS = (() => {
     return (REG[c.key] = c);
   }
   const src = (id) => S.sources.find((s) => s.id === id) || { id, name: { fluid: "Fluid apps", link: "GitHub", web: "Web apps", fdroid: "F-Droid", android: "Android", kde: "KDE Store", gnome: "GNOME extensions", system: "System updates" }[id] || S.droid?.repos?.find((x) => "droid-" + x.id === id)?.name || id, can: [], ready: id === "fluid" || id === "link" || (id === "web" && !!S.about.browser) || (droid(id) && !!S.droid?.ready) || (!!id && id === S.about.desktop) };
+  /** FluidStore runs on Android itself, where the catalogs' apps are simply the apps. */
+  const phone = () => S.about.os === "android";
   /** Android apps carry their catalog's id: "fdroid", "droid-izzy" and so on. "android" came from none of them. */
   const droid = (id) => id === "fdroid" || id === "android" || String(id).startsWith("droid-");
   const repoOn = (id) => id === "android" || (S.droid?.repos || []).some((x) => x.on && (x.id === id || "droid-" + x.id === id));
@@ -53,11 +55,11 @@ const FS = (() => {
   const active = () => S.sources.filter((s) => enabled(s.id)).map((s) => s.id).concat(["web", S.about.desktop].filter((s) => s && enabled(s)), S.droid?.ready ? "fdroid" : []);
   const rank = (id) => { const i = S.set.order.indexOf(id); return i < 0 ? 100 + S.sources.findIndex((s) => s.id === id) : i; };
   /** The copy on this device, whichever source it came from. */
-  const own = (c) => { for (const p of c.from) if (S.instMap[keyOf(p)]) return S.instMap[keyOf(p)]; return ["app", "game"].includes(c.type) ? S.byName[plain(c.name)] : undefined; };
+  const own = (c) => { for (const p of c.from) if (S.instMap[keyOf(p)]) return S.instMap[keyOf(p)]; if (phone()) { const x = c.from.find((p) => droid(p.source)); return x && S.byId[x.id]; } return ["app", "game"].includes(c.type) ? S.byName[plain(c.name)] : undefined; };
   const best = (c) => [...c.from].filter((p) => enabled(p.source)).sort((a, b) => rank(a.source) - rank(b.source))[0];
   const updOf = (p) => p && S.upd?.find((u) => keyOf(u) === keyOf(p));
 
-  function setInstalled(list) { S.inst = list; S.instMap = Object.fromEntries(list.map((p) => [keyOf(p), p])); S.byName = {}; for (const p of list) if (["app", "game"].includes(p.type)) S.byName[plain(p.name)] ||= p; }
+  function setInstalled(list) { S.inst = list; S.instMap = Object.fromEntries(list.map((p) => [keyOf(p), p])); S.byName = {}; S.byId = Object.fromEntries(list.filter((p) => droid(p.source)).map((p) => [p.id, p])); for (const p of list) if (["app", "game"].includes(p.type)) S.byName[plain(p.name)] ||= p; }
   const fluidPkg = (x) => ({ ...x.app, icon: "fluid/" + x.app.id + (x.app.id === "fluidmessages" ? ".png" : ".svg"), can: x.can });
 
   // ---- loading ----
@@ -99,7 +101,7 @@ const FS = (() => {
     if (/^https:\/\/images\.pling\.com\//.test(i)) return `<span class="ic pic"${z}><img src="${esc(i)}" alt="" loading="lazy" data-fall="${esc(c.key || "")}"></span>`;
     if (i.startsWith("https://") && (HOSTS.test(i) || (S.droid?.repos || []).some((x) => !x.id.startsWith("own-") && i.startsWith(x.url)))) return `<span class="ic web"${z}><img src="${esc(i)}" alt="" loading="lazy" data-fall="${esc(c.key || "")}"></span>`;
     if (i.startsWith("fluid/") || i.startsWith("sites/")) return `<span class="ic img"${z}><img src="${esc(i)}" alt=""></span>`;
-    if (i.startsWith("/") && local[i] !== "") return `<span class="ic loc"${z}><img ${local[i] ? `src="${local[i]}"` : `data-p="${esc(i)}"`} alt="" data-fall="${esc(c.key || "")}"></span>`;
+    if ((i.startsWith("/") || i.startsWith("phone:")) && local[i] !== "") return `<span class="ic loc"${z}><img ${local[i] ? `src="${local[i]}"` : `data-p="${esc(i)}"`} alt="" data-fall="${esc(c.key || "")}"></span>`;
     if (i.startsWith("web:")) return `<span class="ic letter"${s ? ` style="--s:${s}px;` : ' style="'}--c1:color-mix(in srgb,#${i.slice(4)} 82%,#fff);--c2:#${i.slice(4)}"><b>${esc([...c.name][0].toUpperCase())}</b></span>`;
     const h = [...(c.name || "x")].reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 7), k = Object.values(C)[h % 11], t = TYPES[c.type] || TYPES.app, [a, b, f] = c.type === "cli" ? ["#333c50", "#12161f", k[0]] : c.type === "package" ? ["#ffffff", "#dde3ec", "#8a5a2c"] : [k[0], k[1], "#fff"];
     return `<span class="ic none" style="--c1:${a};--c2:${b};--gi:${f};${s ? `--s:${s}px` : ""}"><svg viewBox="0 0 24 24">${GLYPHS[t[1]]}</svg></span>`;
@@ -110,5 +112,5 @@ const FS = (() => {
   const tile = (gl, c, s = 32) => `<span class="ic tl" style="--c1:${C[c][0]};--c2:${C[c][1]};--s:${s}px"><svg viewBox="0 0 24 24">${GLYPHS[gl]}</svg></span>`;
   const stile = (id, z = 32) => tile(...(LOOK[id] || "box ink").split(" "), z);
 
-  return { T, $, app, root, invoke, call, esc, g, num, size, ago, plain, C, TYPES, KINDS, LOOK, ABOUT, PLANNED, CATS, S, REG, keyOf, card, src, enabled, active, rank, own, best, updOf, setInstalled, fluidPkg, FRESH, settle, droid, ours, found, NEWS, covers, repoOn, loadInstalled, loadUpdates, loadFluid, loadDroid, list, keep, save, saveCats, icon, see, tile, stile };
+  return { phone, T, $, app, root, invoke, call, esc, g, num, size, ago, plain, C, TYPES, KINDS, LOOK, ABOUT, PLANNED, CATS, S, REG, keyOf, card, src, enabled, active, rank, own, best, updOf, setInstalled, fluidPkg, FRESH, settle, droid, ours, found, NEWS, covers, repoOn, loadInstalled, loadUpdates, loadFluid, loadDroid, list, keep, save, saveCats, icon, see, tile, stile };
 })();

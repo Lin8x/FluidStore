@@ -208,6 +208,33 @@ pub fn install(r: &dyn Runner, a: &Install, tell: Tell, stop: &AtomicBool) -> Re
     Ok(rel.version)
 }
 
+/// Gets the file that fits this phone, checked against what the project published.
+pub fn fetch_apk(
+    r: &dyn Runner,
+    a: &Install,
+    dir: &Path,
+    tell: Tell,
+    stop: &AtomicBool,
+) -> Result<(PathBuf, String), Error> {
+    let rel = match a.version {
+        Some(v) => exactly(r, a.repo, v)?,
+        None => latest(r, a.repo)?,
+    };
+    let file = assets::pick(&rel.files, Os::Android, Arch::here(), None)
+        .ok_or_else(|| Error::Failed("This release has no file for this phone.".into()))?;
+    let want = expected(r, &rel, file, a.key)?;
+    std::fs::create_dir_all(dir).map_err(|e| Error::Failed(e.to_string()))?;
+    let to = dir.join(format!("{}.apk", a.id));
+    let got = r.download(&file.url, &to, tell, stop).inspect_err(|_| drop(std::fs::remove_file(&to)))?;
+    if !want.is_empty() && got != want {
+        let _ = std::fs::remove_file(&to);
+        return Err(Error::Failed(
+            "The download doesn't match what the project published, so it was thrown away.".into(),
+        ));
+    }
+    Ok((to, rel.version))
+}
+
 fn entry_path(id: &str) -> Option<PathBuf> {
     Some(desktop::data_home()?.join("applications").join(format!("fluidstore-{id}.desktop")))
 }

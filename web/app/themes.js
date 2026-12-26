@@ -41,6 +41,8 @@
     const id = now(), base = get(id), a = S.set.accent, x = okHex(a || "") && !mine(id) ? { ...base, c: { ...base.c, accf: a, acc: readable(a, base) } } : base;
     for (const [k, v] of Object.entries(vars(x))) root.style.setProperty("--" + k, v);
     root.classList.toggle("dark", !!x.dark); root.style.colorScheme = x.dark ? "dark" : "light";
+    // Android draws its own bars around the page.
+    if (FS.phone?.()) FS.invoke("bars", { color: x.c.bg, dark: !!x.dark }).catch(() => {});
   }
   /** The accent for text on this theme: the same color, moved until it can be read. */
   function readable(a, x) { let c = a; for (let i = 0; i < 12 && contrast(c, x.c.bg) < 4.5; i++) c = mix(c, x.dark ? "#ffffff" : "#000000", .12); return c; }

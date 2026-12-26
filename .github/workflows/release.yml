@@ -61,9 +61,34 @@ jobs:
           if ($p.HasExited) { throw "It stopped by itself with $($p.ExitCode)" }
           if (-not (Test-Path "$env:APPDATA/io.github.lin8x.fluidstore/store.json")) { throw "The window never saved its settings, so the screens didn't start" }
           Stop-Process $p
+  android:
+    name: Build (android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ env.TAG }}" }
+      - uses: ./.github/actions/setup
+        with: { android: "true" }
+      - run: |
+          [ -n "$ANDROID_KEYSTORE_B64" ] || { echo "::error::The Android signing secrets are missing. Run scripts/make-signing-keys.sh"; exit 1; }
+          TAURI_ARGS="--target aarch64 --target armv7 --target x86_64" scripts/build.sh android
+      - name: The APK is signed with the official certificate
+        run: |
+          want="$(cat apps/desktop/src-tauri/apk-cert-sha256.txt)"
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          got="$("$apksigner" verify --print-certs dist/FluidStore.apk | sed -n 's/.*SHA-256 digest: //p' | head -1)"
+          [ "$want" = "$got" ] || { echo "::error::APK certificate $got does not match apk-cert-sha256.txt"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with: { name: dist-android, path: dist/ }
   publish:
     name: Sign and publish
-    needs: [desktop, smoke]
+    needs: [desktop, smoke, android]
     if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 20

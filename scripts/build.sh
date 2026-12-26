@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
 # Build the installers for this computer's system into dist/, with their release names.
+#   scripts/build.sh           for this computer
+#   scripts/build.sh android   FluidStore.apk, for every kind of processor. Signed when CI has the key
 source "$(dirname "$0")/lib.sh"
 need_web
 mkdir -p dist
+if [ "${1:-}" = android ]; then
+  [ -d apps/desktop/src-tauri/gen/android ] || tauri android init --ci
+  scripts/android-icons.sh
+  scripts/android-signing.sh
+  # shellcheck disable=SC2086
+  tauri android build --apk ${TAURI_ARGS:-}
+  cp "$(ls -t apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/*/*.apk | head -1)" dist/FluidStore.apk
+  ls -la dist; exit
+fi
 # shellcheck disable=SC2086
 tauri build ${TAURI_ARGS:-}
 arch="$(uname -m)"; [ "$arch" = arm64 ] && arch=aarch64

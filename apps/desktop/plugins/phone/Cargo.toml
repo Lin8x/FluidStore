@@ -1,0 +1,18 @@
+[package]
+name = "fluidstore-phone"
+description = "Reaches Android's own installer, app list and file picker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+links = "fluidstore-phone"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+fluidstore-core.workspace = true
+tauri = "2"
+serde.workspace = true
+serde_json.workspace = true
