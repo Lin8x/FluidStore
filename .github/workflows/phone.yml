@@ -1,10 +1,8 @@
 name: Android app
 # Builds the app for an emulator and uses it there: get the list, install an app, open it, remove it.
+# Only by hand. The maintainer tries new versions on real devices.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["apps/desktop/**", "crates/core/**", "web/app/**", "web/tests/phone.mjs", "scripts/build.sh", "scripts/android-*.sh", ".github/workflows/phone.yml", ".github/actions/setup/action.yml"]
 concurrency: { group: phone, cancel-in-progress: true }
 permissions:
   contents: read
