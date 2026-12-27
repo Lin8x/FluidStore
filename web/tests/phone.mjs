@@ -7,6 +7,9 @@ const ok = (n) => console.log("ok   " + n), has = (p) => sh("shell", "pm", "list
 const until = async (what, f, s = 60) => { const end = Date.now() + s * 1000; for (;;) { let v; try { v = await f(); } catch { /* not yet */ } if (v) return v; if (Date.now() > end) { shot("failed"); throw new Error("Waited too long: " + what); } await wait(700); } };
 /** Presses a button in one of Android's own windows. */
 const press = (words, s = 40) => until("Android's button " + words, () => { sh("shell", "uiautomator", "dump", "/sdcard/w.xml"); const m = sh("shell", "cat", "/sdcard/w.xml").match(new RegExp(`text="(?:${words})"[^>]*?bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, "i")); if (!m) return false; sh("shell", "input", "tap", String((+m[1] + +m[3]) / 2 | 0), String((+m[2] + +m[4]) / 2 | 0)); return true; }, s);
+// Whatever hangs, there is always a picture and a log to look at.
+const giveUp = (why) => { console.log("FAIL", why); try { shot("failed"); fs.writeFileSync("test-results/logcat.txt", sh("logcat", "-d", "-t", "4000")); } catch { /* the emulator is gone */ } process.exit(1); };
+setTimeout(() => giveUp("it took longer than 9 minutes"), 54e4);
 try {
   sh("install", "-r", apk); sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1");
   const [device] = await _android.devices(), view = await device.webView({ pkg: ID }), p = await view.page(), S = (f, a) => p.evaluate(f, a);
@@ -36,4 +39,4 @@ try {
   sh("shell", "input", "keyevent", "BACK"); await wait(600); sh("shell", "input", "keyevent", "BACK"); await wait(800); ok("back goes back: " + await S(() => FS.S.stack[FS.S.stack.length - 1].v));
   await S(() => FS.A.root("fluid")); await until("the Fluid apps", () => S(() => FS.S.fluid?.filter((x) => x.can).length > 5)); await wait(800); shot("12-fluid"); ok("the Fluid apps have files for phones: " + await S(() => FS.S.fluid.filter((x) => x.can).length));
   const mine = await S(() => FS.S.inst.filter((x) => x.what === "app").length); ok("it lists apps: " + mine); fs.writeFileSync("test-results/log.txt", await S(() => FS.call("log"))); process.exit(0);
-} catch (e) { console.log("FAIL", e.message); fs.writeFileSync("test-results/logcat.txt", sh("logcat", "-d", "-t", "4000")); process.exit(1); }
+} catch (e) { giveUp(e.message); }
