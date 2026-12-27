@@ -41,7 +41,7 @@ try {
   await S(() => FS.A.root("installed")); await wait(2500); shot("9-installed"); await S(() => FS.A.gosec("look")); await wait(1000); shot("10-colors"); await S(() => FS.A.theme("paper")); await wait(1200); shot("11-paper");
   sh("shell", "input", "keyevent", "BACK"); await wait(600); sh("shell", "input", "keyevent", "BACK"); await wait(800); ok("back goes back: " + await S(() => FS.S.stack[FS.S.stack.length - 1].v));
   // That second one left the app, as it should.
-  sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1500); await S(() => FS.A.root("fluid")); console.log("Fluid apps:", JSON.stringify(await S(() => FS.S.fluid?.map((x) => [x.id, !!x.can])))); await until("the Fluid apps", () => S(() => FS.S.fluid?.some((x) => x.can))); await wait(800); shot("12-fluid"); ok("the Fluid apps have files for phones: " + await S(() => FS.S.fluid.filter((x) => x.can).length));
+  sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1500); await S(() => FS.A.root("fluid")); console.log("Fluid apps:", JSON.stringify(await S(() => FS.S.fluid?.map((x) => [x.id, !!x.can])))); await until("the Fluid apps", () => S(() => FS.S.fluid?.some((x) => x.can) || !!FS.S.fluidWhy)); console.log("why:", await S(() => FS.S.fluidWhy)); await wait(800); shot("12-fluid"); ok("the Fluid apps have files for phones: " + await S(() => FS.S.fluid.filter((x) => x.can).length));
   if (sh("logcat", "-d").includes("ANR in " + ID)) throw new Error("FluidStore froze");
   const mine = await S(() => FS.S.inst.filter((x) => x.what === "app").length); ok("it lists apps: " + mine); fs.writeFileSync("test-results/log.txt", await S(() => FS.call("log"))); process.exit(0);
 } catch (e) { giveUp(e.message); }

@@ -115,12 +115,13 @@
     },
     fluid() {
       const l0 = fluidCards(), l = l0.filter((x) => pass(x.c) && (S.f.st !== "upd" || x.x.update)); if (!l0.length) return `<div class="page">${head("Fluid apps")}${skel(9)}</div>`;
-      const inn = l.filter((f) => f.x.installed), out = l.filter((f) => !f.x.installed && f.x.can), up = inn.filter((f) => f.x.update), no = l.filter((f) => !f.x.installed && !f.x.can && !f.x.problem);
+      const inn = l.filter((f) => f.x.installed), out = l.filter((f) => !f.x.installed && f.x.can), up = inn.filter((f) => f.x.update), rest = l.filter((f) => !f.x.installed && !f.x.can), no = rest.filter((f) => f.x.known !== false), open = rest.filter((f) => f.x.known === false), failed = S.fluidWhy || open.some((f) => f.x.problem);
       return `<div class="page">${head("Fluid apps", inn.length ? `${inn.length} installed, ${up.length ? up.length + " to update" : "all current"}` : "None on this computer yet", (up.length ? `<button class="btn pri" ${act("updsome", up.map((f) => f.c.key).join("|"))}>Update ${up.length}</button>` : "") + (out.length > 1 ? `<button class="btn" ${act("getall", out.map((f) => f.c.key).join("|"))}>Get the other ${out.length}</button>` : ""))}
         ${S.fluidWhy ? `<div class="note w">${g("wifi-off")}<div><b>Couldn't check for new versions</b><div class="sm">${esc(S.fluidWhy)}</div></div><button class="btn" ${act("refluid")}>Try again</button></div>` : ""}
         ${fbar("Filter Fluid apps", menu("st", "Installed or not", [...FST, ["upd", "Update ready"]]))}${l.length ? "" : nothing()}${launcher(inn.map((f) => S.instMap[f.c.key] || f.c.from[0]))}${inn.length ? `<p class="mut sm" style="margin-top:12px">Click to open. Right-click for more.</p>` : ""}
         ${up.length ? `<section class="sec">${sech("Updates")}<div class="grid">${up.map((f) => row(f.c, { sub: `${f.x.app.version ? esc(f.x.app.version) + " to " : "New: "}${esc(f.x.app.new_version)}`, note: false })).join("")}</div></section>` : ""}
         ${out.length ? `<section class="sec">${sech("Get the rest")}<div class="grid">${out.map((f) => row(f.c, { note: false })).join("")}</div></section>` : ""}
+        ${open.length ? `<section class="sec">${sech(failed ? "Not checked yet" : "Checking")}<div class="grid">${open.map((f) => row(f.c, { end: `<span class="tag">${failed ? "Couldn't check" : "Checking…"}</span>` })).join("")}</div></section>` : ""}
         ${no.length ? `<section class="sec">${sech("For other devices")}<div class="grid">${no.map((f) => row(f.c, { end: `<span class="tag">Not for this computer</span>` })).join("")}</div></section>` : ""}</div>`;
     },
     installed() { return S.inst ? listPage({ v: "installed", t: "Installed", base: S.inst.map((p) => REG[keyOf(p)] || card(p)), pick: true, inst: true }) : `<div class="page">${head("Installed", "Looking through every source")}${skel(12)}</div>`; },

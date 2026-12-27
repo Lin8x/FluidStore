@@ -650,6 +650,11 @@ impl App {
                 }),
                 None => fluid::here(a, &menu),
             };
+            // Without an answer nobody knows if there is a file for this device. A missing release is an answer.
+            let known = match &r {
+                Some(Err(Error::Failed(m))) => m.contains("404"),
+                r => matches!(r, Some(Ok(_))),
+            };
             let (new, file, why) = match r {
                 Some(Ok(r)) => (r.version.clone(), assets::pick(&r.files, assets::Os::here(), assets::Arch::here(), None).cloned(), None),
                 Some(Err(e)) => (String::new(), None, Some(e.to_string())),
@@ -671,7 +676,7 @@ impl App {
             let ours = cfg!(windows) || phone.is_some() || here.is_none() || size.is_some();
             let held = stay.contains(&format!("fluid:{}", a.id));
             let app = Package { held, ..fluid::package(a, &old, &new) };
-            json!({ "app": app, "installed": here.is_some(), "update": update && ours && !held, "file": file, "can": ours && file.is_some(), "problem": why })
+            json!({ "app": app, "installed": here.is_some(), "update": update && ours && !held, "file": file, "can": ours && file.is_some(), "known": known, "problem": why })
         });
         json!(l.collect::<Vec<_>>())
     }
@@ -1979,6 +1984,18 @@ mod tests {
                 assert!(matches!(j.join().unwrap(), Err(Error::Stopped)), "{n}");
             }
         });
+    }
+
+    #[test]
+    fn no_answer_is_not_the_same_as_no_file() {
+        let a = app(vec![("https://api.github.com/repos/", Err(Error::Failed("status 403".into())))]).0;
+        for check in [false, true] {
+            let f = a.call("fluid", &json!({ "check": check })).unwrap();
+            assert!(f.as_array().unwrap().iter().all(|x| x["known"] == false && x["can"] == false));
+        }
+        let a = app(vec![("https://api.github.com/repos/", Err(Error::Failed("status 404".into())))]).0;
+        let f = a.call("fluid", &json!({ "check": true })).unwrap();
+        assert!(f.as_array().unwrap().iter().all(|x| x["known"] == true));
     }
 
     #[test]
