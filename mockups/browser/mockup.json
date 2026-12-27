@@ -2,9 +2,9 @@
   "name": "browser",
   "title": "FluidStore: no browser for web apps, and getting one",
   "artifact": "https://claude.ai/artifact/Qp8KD9DN6xFC6CCGJyhA3u",
-  "status": "draft",
-  "approved_on": null,
-  "approved_version": null,
+  "status": "approved",
+  "approved_on": "2026-12-27",
+  "approved_version": "0.5.1",
   "approved_commit": null,
   "stands_for": [
     "web/app/pages.js",
@@ -13,6 +13,7 @@
   "superseded_by": null,
   "notes": [
     "Draft 1, 2026-12-27. Dan: \"add a pompt in there that specifiers if it cant detect it (and has a button that austo downloads it for your platform)\", then \"yeah show mockup for that\".",
-    "The real screens with made-up data. engine.js, views.js, pages.js and actions.js are this mockup's own; the other files come from web/app."
+    "The real screens with made-up data. engine.js, views.js, pages.js and actions.js are this mockup's own; the other files come from web/app.",
+    "Approved by Dan 2026-12-27 (\"looks good\")."
   ]
 }

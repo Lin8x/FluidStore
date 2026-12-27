@@ -8,6 +8,9 @@
   const jobOf = (c) => Object.values(S.jobs).find((j) => c.from.some((p) => covers(j, p)));
   /** Once an administrator's change runs, stopping it halfway could break the system. */
   const canStop = (j) => !(j.with || [j.source]).some((s) => src(s).admin) && !["setup", "play"].includes(j.action);
+  /** Web apps are on, but nothing here can open them yet. */
+  const needBrowser = () => !S.about.browser && !FS.phone() && !S.set.off.includes("web");
+  FS.needBrowser = needBrowser;
   const ring = (p) => `<svg class="ring${p == null ? " wait" : ""}" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14"/><circle class="v" cx="16" cy="16" r="14" stroke-dashoffset="${88 - (p ?? 22) * .88}"/></svg>`;
   function get(c, pri) {
     const j = jobOf(c), o = own(c), k = pri ? "get pri" : "get", pop = S.pop === c.key ? " pop" : "";
@@ -15,6 +18,7 @@
     if (S.finding === c.key) return `<button class="get prog" ${act("nofind")} aria-label="Looking where to get ${esc(c.name)}. Stop">${ring(null)}<span class="stopsq"></span></button>`;
     if (o && updOf(o)) return `<button class="${k}" ${act("update", keyOf(o))} aria-label="Update ${esc(c.name)}">Update</button>`;
     if (o) return o.opens ? `<button class="${k}${pop}" ${act("open", keyOf(o))} aria-label="${c.type === "addon" ? "Use" : "Open"} ${esc(c.name)}">${c.type === "addon" ? "Use" : "Open"}</button>` : `<button class="${k}${pop}" ${act("manage", keyOf(o))} aria-label="Manage ${esc(c.name)}">Manage</button>`;
+    if (c.type === "web" && !o && needBrowser()) return `<button class="${k}" ${act("get", c.key)} aria-label="Get ${esc(c.name)}">Get</button>`;
     if (!best(c)) return `<button class="${k}" ${act("app", c.key)} aria-label="See ${esc(c.name)}">See</button>`;
     return `<button class="${k}" ${act("get", c.key)} aria-label="Get ${esc(c.name)}">Get</button>`;
   }
@@ -61,7 +65,7 @@
       else if (S.remotes && flat?.ready && !no("flathub") && !S.remotes.some((x) => /flathub/i.test(x.name + x.url))) l.push({ id: "flathub", ic: stile("flatpak", 36), t: "Flathub", d: "Flatpak is here, but it doesn't know its biggest catalog yet.", yes: "Turn on", a: act("addflathub"), no: act("never", "flathub") });
       if (S.droid?.possible && !S.droid.ready && S.droid.kernel && S.droid.script && !no("android")) l.push({ id: "android", ic: stile("fdroid", 36), t: "Android apps", d: "This computer can run them, next to your Linux apps.", yes: "See how", a: act("root", "android"), no: act("never", "android") });
     }
-    if (!S.about.browser && !no("browser") && !FS.phone()) l.push({ id: "browser", ic: stile("web", 36), t: "Web apps", d: "They need Chrome, Chromium, Edge, Brave or Vivaldi.", yes: "Find one", a: act("try", "chromium"), no: act("never", "browser") });
+    if (!S.about.browser && !no("browser") && !FS.phone()) l.push({ id: "browser", ic: stile("web", 36), t: "Web apps", d: "They need Chrome, Chromium, Edge, Brave or Vivaldi.", yes: "Get one", a: act("browser", ""), no: act("never", "browser") });
     return l;
   }
   /** A phone starts without a list of apps, and asks before it uses that much of someone's data. */
@@ -100,7 +104,7 @@
     web() {
       const L = S.lists.web, all = L?.l || [], cats = [...new Set(all.map((c) => c.cat))], l = sorted(all.filter((c) => pass(c))), mine = (S.inst || []).filter((p) => p.source === "web"), by = cats.filter((x) => l.some((c) => c.cat === x));
       return `<div class="page">${head("Web apps", S.about.browser ? `Websites in their own window, opened with ${esc(S.about.browser)}` : "Websites in their own window", `<button class="btn" ${act("sheet", "addweb")}>${g("plus")}Any website</button>`)}
-        ${S.about.browser ? "" : `<div class="note w">${g("info")}<div><b>These need a browser that can do this</b><div class="sm">Chrome, Chromium, Edge, Brave and Vivaldi can. Firefox can't on Linux.</div></div><button class="btn pri" ${act("try", "browser")}>Find one</button></div>`}
+        ${S.about.browser ? "" : `<div class="note w">${g("info")}<div><b>These need a browser that can do this</b><div class="sm">Chrome, Chromium, Edge, Brave and Vivaldi can. Firefox can't on Linux.</div></div><button class="btn pri" ${act("browser", "")}>Get one</button></div>`}
         ${all.length ? fbar("Filter web apps", menu("cat", "All categories", cats.map((x) => [x, x, all.filter((c) => c.cat === x).length])), menu("st", "Installed or not", FST), sortMenu("In our order")) : ""}${mine.length && !filtered() ? `<section style="margin-bottom:18px">${launcher(mine)}</section>` : ""}
         ${all.length ? `${S.f.lq ? "" : groups(cats.map((x) => [x, x, ...(WEBG[x] || ["globe", "sky"]), all.filter((c) => c.cat === x).length]), S.f.cat, "fcat")}${by.map((x) => `<section class="sec">${sech(esc(x))}${grid(l.filter((c) => c.cat === x), { note: false })}</section>`).join("") || nothing()}<p class="mut sm" style="margin-top:18px">These are the companies' own websites, shown with their own icons. FluidStore isn't connected to them, and they can see what you do there, as in any browser.</p>` : skel(12)}</div>`;
     },

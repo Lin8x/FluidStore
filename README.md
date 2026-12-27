@@ -31,7 +31,7 @@ Find, install, update and manage apps from every source your computer can use.<b
 * **Update it all together:** apps, system packages, firmware and your Fluid apps.
 * **Manage what you have:** hold a version, change what a Flatpak may reach, remove one app or many.
 * **Opens your apps too,** including all the Fluid apps, and gets the ones you're missing from their signed releases.
-* **Web apps:** YouTube, Instagram, Gmail and 70 more, or any website, in a window of their own. Needs Chrome, Chromium, Edge, Brave or Vivaldi.
+* **Web apps:** YouTube, Instagram, Gmail and 70 more, or any website, in a window of their own. They need Chrome, Chromium, Edge, Brave or Vivaldi, and FluidStore gets you one if there is none.
 * **Android apps on Linux (new, lightly tested):** apps from F-Droid, IzzyOnDroid and more than a dozen other repositories through Waydroid, or Google Play inside it. FluidStore sets it up on Ubuntu and Debian. On X11 they open in one window. NVIDIA cards aren't supported by Waydroid.
 * **Command line tools:** 90 well-known ones by category, with the command to type.
 * **Made for your desktop:** themes, widgets, icons and wallpapers from the KDE Store on Plasma, and extensions on GNOME.

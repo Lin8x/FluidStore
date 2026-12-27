@@ -107,6 +107,35 @@ pub fn browser() -> Option<(&'static str, Vec<String>)> {
         .map(|(n, id)| (*n, vec!["flatpak".into(), "run".into(), id.to_string()]))
 }
 
+/// Browsers that can open web apps and that this computer can get, the best choice first. Chromium leads
+/// on Linux because it is open source. Every id was checked in its store.
+#[rustfmt::skip]
+const BROWSERS: &[(&str, &[(&str, &str)])] = &[
+    ("Chromium", &[("flatpak", "org.chromium.Chromium"), ("snap", "chromium"), ("dnf", "chromium"), ("pacman", "chromium"), ("zypper", "chromium"), ("apk", "chromium"), ("apt", "chromium")]),
+    ("Chrome", &[("flatpak", "com.google.Chrome"), ("winget", "Google.Chrome"), ("choco", "googlechrome")]),
+    ("Brave", &[("flatpak", "com.brave.Browser"), ("snap", "brave"), ("winget", "Brave.Brave"), ("choco", "brave")]),
+    ("Edge", &[("flatpak", "com.microsoft.Edge"), ("winget", "Microsoft.Edge"), ("choco", "microsoft-edge")]),
+    ("Vivaldi", &[("flatpak", "com.vivaldi.Vivaldi"), ("snap", "vivaldi"), ("winget", "Vivaldi.Vivaldi"), ("choco", "vivaldi")]),
+];
+
+/// `flathub` says whether Flatpak knows its big catalog, which is where these come from.
+pub fn offers(r: &dyn Runner, flathub: bool) -> Vec<Package> {
+    let can =
+        |s: &str| crate::sources::get(s).is_some_and(|x| r.has(x.program())) && (s != "flatpak" || flathub);
+    let l = BROWSERS.iter().filter_map(|(name, from)| {
+        let (source, id) = from.iter().find(|(s, _)| can(s))?;
+        Some(Package {
+            source: source.to_string(),
+            id: id.to_string(),
+            name: name.to_string(),
+            origin: if *source == "flatpak" { "flathub".into() } else { String::new() },
+            what: "app".into(),
+            ..Default::default()
+        })
+    });
+    l.collect()
+}
+
 pub fn package(s: &Site) -> Package {
     Package {
         source: "web".into(),
@@ -386,6 +415,18 @@ mod tests {
         let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/app");
         for s in sites() {
             assert!(d.join(package(s).icon).is_file(), "{}", s.name);
+        }
+    }
+
+    #[test]
+    fn browser_names_are_fine_as_arguments() {
+        for (n, from) in BROWSERS {
+            for (s, id) in *from {
+                assert!(
+                    crate::sources::get(s).is_some() && crate::source::check_id(id).is_ok(),
+                    "{n} {s} {id}"
+                );
+            }
         }
     }
 

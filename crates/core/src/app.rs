@@ -205,6 +205,15 @@ impl App {
                 Ok(Value::Null)
             }
             "feed" => Ok(self.feed(a)),
+            "browsers" => {
+                let known = self.runner.has("flatpak") && {
+                    let o = self.runner.read(&flatpak::remotes(), WAIT).unwrap_or_default();
+                    flatpak::read_remotes(&o)
+                        .as_array()
+                        .is_some_and(|l| l.iter().any(|r| r["name"] == "flathub"))
+                };
+                Ok(json!(web::offers(&*self.runner, known)))
+            }
             "remote_apps" => {
                 let mut l = self.remote_apps(text(a, "name"))?;
                 l.sort_by_key(|p| p.name.to_lowercase());

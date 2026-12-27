@@ -52,6 +52,7 @@ const ALLOWED: &[&str] = &[
     "schedule",
     "snapshot",
     "feed",
+    "browsers",
     "remote_apps",
     "link",
     "plan",
