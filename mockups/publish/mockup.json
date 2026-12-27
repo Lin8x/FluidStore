@@ -12,6 +12,7 @@
   "superseded_by": null,
   "notes": [
     "Draft 1, 2026-12-27. Dan: \"if possible, allow publishing your apps to stores or platforms SUPER easy and automated\". Snap Store, WinGet and AUR by themselves, KDE Store with a helper, Flathub by hand because of its AI rules.",
+    "Draft 2 to 5, 2026-12-27: stores first, keys and files edited in the app, a clear status with links for each store, a step-by-step guide in plain words, plain checkmarks. The website drawings and the Ubuntu sign-in still have to be checked against the real ones.",
     "styles.css, glyphs.js, themes.js and art.js are copies. page.js and page.css are new."
   ]
 }
