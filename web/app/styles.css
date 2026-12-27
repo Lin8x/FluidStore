@@ -41,6 +41,8 @@ h3{font-size:calc(15*var(--u));font-weight:650;letter-spacing:-.005em}
 .sec{margin-top:22px}
 .sech{display:flex;align-items:baseline;gap:10px;margin-bottom:10px;padding-top:12px;border-top:1px solid var(--line)}
 .sech h2{flex:1}.sech .link{white-space:nowrap}
+/* With large text the link beside a heading goes below it and may wrap. */
+.big .sech{flex-wrap:wrap}.big .sech h2{flex:1 1 auto}.big .sech .link{white-space:normal;text-align:left;min-width:0;max-width:100%}.big .sech .link>*{min-width:0;overflow-wrap:anywhere}
 .link{color:var(--acc);font-weight:600;min-height:32px;display:inline-flex;align-items:center;gap:4px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:6px 16px;border-radius:12px;background:var(--fill);font-weight:650;color:var(--ink);text-align:center}
 .btn.pri{background:var(--accf);color:var(--acc-ink)}.btn.dan{color:var(--bad)}
@@ -310,8 +312,10 @@ select option{background:var(--card);color:var(--ink)}
 .swatch{width:46px;height:34px;padding:0;border:1px solid var(--line);border-radius:10px;background:none;cursor:pointer;overflow:hidden}.swatch::-webkit-color-swatch-wrapper{padding:0}.swatch::-webkit-color-swatch{border:0}
 .inp.hex{width:102px;font-family:var(--mono);font-size:14px;min-height:34px}.hues{margin-top:12px;gap:10px}.hues button{width:32px;height:32px;border-radius:50%;outline:2.5px solid transparent;outline-offset:3px}.hues button[aria-pressed=true]{outline-color:var(--ink)}
 /* ---- the first run ---- */
-.wizard{height:100%;overflow:hidden;position:relative;display:grid;background:var(--bg)}
-.wz{position:relative;display:grid;grid-template-rows:1fr auto;min-height:0;width:100%;max-width:760px;margin:0 auto;padding:0 24px}.wbody{overflow:auto;min-height:0;display:flex;flex-direction:column;justify-content:safe center;gap:12px;padding:26px 12px;text-align:center;scrollbar-width:none}.wbody .list,.wbody .tcards{text-align:left}.wbody h1{font-size:calc(32*var(--u))}.wbody>.link{align-self:center}
+.wizard{height:100%;overflow:hidden;position:relative;display:grid;grid-template-rows:minmax(0,1fr);background:var(--bg)}
+.wz{position:relative;display:grid;grid-template-rows:1fr auto;min-height:0;width:100%;max-width:760px;margin:0 auto;padding:0 24px}/* Nothing in here may shrink: a list that does would hide its end instead of letting the step scroll. */
+.wbody>*{flex:none}.wbody>:first-child{margin-top:auto}.wbody>:last-child{margin-bottom:auto}
+.wbody{overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;min-height:0;display:flex;flex-direction:column;gap:12px;padding:26px 12px;text-align:center;scrollbar-width:none}.wbody .list,.wbody .tcards{text-align:left}.wbody h1{font-size:calc(32*var(--u))}.wbody>.link{align-self:center}
 .wnav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:14px 0 20px}.wnav .row2{justify-content:flex-end}.dots{display:flex;gap:7px}.dots i{width:8px;height:8px;border-radius:5px;background:var(--fill2);transition:width .4s,background .4s}.dots .on{width:24px;background:var(--accf)}.dots .past{background:var(--acc)}
 .blob{position:absolute;width:70vmax;height:70vmax;border-radius:50%;filter:blur(70px);opacity:.2;pointer-events:none}.b1{background:var(--accf);left:-30vmax;top:-38vmax}.b2{background:#8b5cf6;right:-34vmax;bottom:-42vmax}
 .stage{position:relative;height:calc(300*var(--u));display:grid;place-items:center;flex:none;overflow:hidden}.stage.small{height:calc(130*var(--u))}.stage>*{grid-area:1/1}.halo{width:220px;height:220px;border-radius:50%;background:radial-gradient(var(--accf),transparent 68%);opacity:.32}
