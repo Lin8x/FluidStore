@@ -27,8 +27,8 @@
   const li = (ic, t, d, end, a) => `<${a ? "button" : "div"} class="li${ic ? "" : " nog"}" ${a || ""}>${ic || ""}<span><span class="t">${t}</span>${d ? `<span class="d">${d}</span>` : ""}</span><span class="v">${end ?? (a ? g("chevron-right") : "")}</span></${a ? "button" : "div"}>`;
   const sw = (on, a, v, label) => `<button class="sw" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" ${act(a, v)}></button>`;
   const sech = (t, link, a) => `<div class="sech"><h2>${t}</h2>${link ? `<button class="link" ${a}>${link}</button>` : ""}</div>`;
-  const TITLES = { today: "Today", apps: "Apps", games: "Games", library: "Library", search: "Search", fluid: "Fluid apps", updates: "Updates", installed: "Installed", sources: "Sources", catalogs: "Your catalogs", add: "Add your own", activity: "Activity", settings: "Settings", web: "Web apps", android: "Android apps", tools: "Command line", addons: "Desktop add-ons" };
-  const titleOf = (e) => TITLES[e.v] || (e.v === "app" ? REG[e.id]?.name : e.v === "manage" ? S.instMap[e.id]?.name : e.v === "source" ? src(e.id).name : e.v === "catalog" ? S.cats.find((c) => c.id === e.id)?.name : e.t) || "Back";
+  const TITLES = { today: "Today", apps: "Apps", games: "Games", library: "Library", search: "Search", fluid: "Fluid apps", updates: "Updates", installed: "Installed", sources: "Sources", catalogs: "Your catalogs", remote: "Its apps", add: "Add your own", activity: "Activity", settings: "Settings", web: "Web apps", android: "Android apps", tools: "Command line", addons: "Desktop add-ons" };
+  const titleOf = (e) => (e.v === "remote" ? e.id : TITLES[e.v]) || (e.v === "app" ? REG[e.id]?.name : e.v === "manage" ? S.instMap[e.id]?.name : e.v === "source" ? src(e.id).name : e.v === "catalog" ? S.cats.find((c) => c.id === e.id)?.name : e.t) || "Back";
   const back = () => S.stack.length > 1 ? `<button class="back" ${act("back")}>${g("chevron-left")}${esc(titleOf(S.stack[S.stack.length - 2]))}</button>` : "";
   const head = (t, d, end = "") => `${back()}<div class="head"><div><h1>${esc(t)}</h1>${d ? `<p class="mut" style="margin-top:4px">${d}</p>` : ""}</div>${end}</div>`;
   const empty = (gl, c, t, d, btn = "") => `<div class="empty">${tile(gl, c, 72)}<h2>${t}</h2><p class="mut">${d}</p>${btn}</div>`;
@@ -82,12 +82,12 @@
   const V = {
     today() {
       const L = (n) => (S.lists[n]?.l || []).filter(keep), u = updCount(), pick = S.pick && keep(S.pick) ? S.pick : L("trending")[0], f = filtered();
-      const all = [["trending", "Catching on"], ["office", "For getting things done"], ["game", "Games people like"], ["recently-added", "New arrivals"]], seen = new Set(), pool = all.flatMap(([n]) => L(n)).filter((c) => !seen.has(c.key) && seen.add(c.key));
+      const all = [["trending", "Catching on"], ["office", "For getting things done"], ["game", "Games people like"], ["recently-added", "New arrivals"]], seen = new Set(), pool = (S.feed || []).flatMap((x) => x.apps.filter(keep)).concat(all.flatMap(([n]) => L(n))).filter((c) => !seen.has(c.key) && seen.add(c.key));
       const mine = [...(S.inst || [])].filter((p) => p.opens && p.type !== "addon").sort((a, b) => (b.source === "fluid") - (a.source === "fluid")).slice(0, 10);
       const day = `<div class="pick">${icon(pick || { name: " " })}<div><span class="k">App of the day</span><button class="nm" ${act("app", pick?.key)}><b>${esc(pick?.name)}</b><span class="mut">${esc(pick?.summary)}</span></button></div>${pick ? gw(pick, false) : ""}</div>`;
       return `<div class="page">${head("Today", new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }), u ? `<button class="btn" ${act("go", "updates")}>${g("circle-arrow-down")}${num(u)} update${u > 1 ? "s" : ""}</button>` : "")}${notes()}${getList()}${FS.phone() && S.droid && !S.droid.groups.length ? "" : `${fbar("Filter what's here", menu("ty", "Apps and games", [["app", "Apps"], ["game", "Games"]]), menu("lic", "Any license", FLIC), menu("st", "Installed or not", FST))}
         ${f ? (pool.filter((c) => pass(c)).length ? grid(pool.filter((c) => pass(c))) : nothing()) : `${pick ? day : S.lists.trending?.why ? "" : `<div class="sk" style="height:92px"></div>`}${mine.length ? `<section class="sec">${sech("Your apps", "See all", act("root", "installed"))}${launcher(mine)}</section>` : ""}
-        ${all.map(([n, t]) => `<section class="sec">${sech(t, "See all", act("list", n))}${part(n, 6)}</section>`).join("")}`}`}</div>`;
+        ${FS.ui.feeds()}${all.map(([n, t]) => `<section class="sec">${sech(t, "See all", act("list", n))}${part(n, 6)}</section>`).join("")}`}`}</div>`;
     },
     apps() {
       if (FS.phone()) return V.android();
@@ -239,7 +239,7 @@
     try { return b ? `<div class="ov" data-a="bg"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sht">${b()}</div></div>` : ""; } catch { return ""; } // The app it was about is gone.
   }
   function pal(q) {
-    q = q.toLowerCase(); const p = Object.entries(TITLES).filter(([k]) => k !== "library").map(([k, n]) => [n, "Page", act("go", k), "arrow-right"]).concat([["Update all", "Action", act("updall"), "circle-arrow-down"]], P.SECS.map((s) => [s.n, "Setting", act("gosec", s.id), s.g]), (S.inst || []).filter((x) => x.opens).map((x) => [x.name, "Open", act("open", keyOf(x)), "app-window"]));
+    q = q.toLowerCase(); const p = Object.entries(TITLES).filter(([k]) => !["library", "remote"].includes(k)).map(([k, n]) => [n, "Page", act("go", k), "arrow-right"]).concat([["Update all", "Action", act("updall"), "circle-arrow-down"]], P.SECS.map((s) => [s.n, "Setting", act("gosec", s.id), s.g]), (S.inst || []).filter((x) => x.opens).map((x) => [x.name, "Open", act("open", keyOf(x)), "app-window"]));
     const l = p.filter((x) => x[0].toLowerCase().includes(q)).slice(0, 8); return `<div class="list">${l.map(([n, k, a, gl]) => li(tile(gl, "ink"), esc(n), "", k, a)).join("")}${q ? li(tile("search", "blue"), `Search every source for “${esc(q)}”`, "", null, act("try", q)) : ""}</div>`;
   }
 
@@ -268,5 +268,5 @@
     const o = fid && document.getElementById(fid); if (o) { o.focus({ preventScroll: true }); if (pos != null) try { o.setSelectionRange(pos, pos); } catch { /* not a text field */ } } else if (fa?.[0] && (!S.sheet || was === S.sheet)) [...app.querySelectorAll(`[data-a="${fa[0]}"]`)].find((z) => z.dataset.v === fa[1])?.focus({ preventScroll: true });
   }
   FS.quiet = (s) => ["flatpak", "fluid", "link", "kde", "gnome", "brew", "npm", "pipx", "winget", "scoop"].includes(s) || (FS.phone() && droid(s) && s !== "android");
-  Object.assign(FS, { V, P, get, jobOf, render, nav, pal, setList, lazy, data, page: () => LP, updCount, TITLES, ui: { act, row, gw, li, sw, sech, head, back, empty, skel, menu, fbar, pass, hit, sorted, sortMenu, filtered, grid, groups, nothing, launcher, fluidCards, how, fam, srcSummary, offers, term, jobCard, doing, canStop, srcOpts, FST, FLIC, notes } });
+  Object.assign(FS, { V, P, get, jobOf, render, nav, pal, setList, lazy, data, page: () => LP, updCount, TITLES, ui: { act, row, gw, li, sw, sech, head, back, empty, skel, menu, fbar, pass, hit, sorted, sortMenu, filtered, grid, groups, nothing, launcher, fluidCards, how, fam, srcSummary, offers, term, jobCard, doing, canStop, srcOpts, FST, FLIC, notes, feeds: (only) => (S.feed || []).filter((x) => !only || x.id === only).map((x) => `<section class="sec">${sech(esc(x.id.startsWith("remote:") ? "From " + x.title : x.title), "See all", x.id === "droid" ? act("sheet", "repos") : x.id === "addons" ? act("root", "addons") : act("remoteapps", x.id.slice(7)))}${grid(x.apps.filter(keep))}</section>`).join("") } });
 })();

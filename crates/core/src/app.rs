@@ -137,6 +137,7 @@ impl App {
                 let l = self.apks();
                 v["apps"] = json!(l.len());
                 v["groups"] = match text(a, "q") {
+                    "" if !text(a, "src").is_empty() => fdroid::of(&l, text(a, "src"), text(a, "group")),
                     "" => fdroid::browse(&l, text(a, "group"), 6),
                     q => json!([{ "group": "Found", "apps": merge::merge(fdroid::search(&l, q)) }]),
                 };
@@ -197,7 +198,18 @@ impl App {
             }
             "reset_perms" => self.quick(&flatpak::reset(text(a, "id"))?),
             "remotes" => Ok(flatpak::read_remotes(&self.runner.read(&flatpak::remotes(), WAIT)?)),
-            "add_remote" => self.quick(&flatpak::add_remote(text(a, "name"), text(a, "url"))?),
+            "add_remote" => {
+                self.quick(&flatpak::add_remote(text(a, "name"), text(a, "url"))?)?;
+                // Without its list nobody would ever see its apps. If this fails, the next refresh gets it.
+                let _ = self.quick(&flatpak::fetch_list(text(a, "name"))?);
+                Ok(Value::Null)
+            }
+            "feed" => Ok(self.feed(a)),
+            "remote_apps" => {
+                let mut l = self.remote_apps(text(a, "name"))?;
+                l.sort_by_key(|p| p.name.to_lowercase());
+                Ok(json!(l))
+            }
             "remove_remote" => {
                 self.quick(&flatpak::remove_remote(text(a, "name"), a["user"].as_bool().unwrap_or(false))?)
             }
@@ -401,6 +413,64 @@ impl App {
         json!({ "packages": l, "problems": problems })
     }
 
+    /// Flatpak remotes besides Flathub. Flathub's own catalog says far more about its apps.
+    fn other_remotes(&self) -> Vec<String> {
+        if !self.runner.has("flatpak") {
+            return vec![];
+        }
+        let o = self.runner.read(&flatpak::remotes(), WAIT).unwrap_or_default();
+        let l = flatpak::read_remotes(&o);
+        let mut l: Vec<String> = l
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| text(r, "name").to_string())
+            .filter(|n| n != "flathub")
+            .collect();
+        l.dedup();
+        l
+    }
+
+    fn remote_apps(&self, name: &str) -> Result<Vec<Package>, Error> {
+        let f = sources::get("flatpak").ok_or(Error::Unsupported)?;
+        let o = self.runner.read(&flatpak::offers(name)?, WAIT)?;
+        let mut l = f.parse(&Query::Search(name.into()), &o)?;
+        for p in &mut l {
+            p.what = "app".into();
+            p.origin = name.into();
+        }
+        Ok(l)
+    }
+
+    /// Apps from everything besides Flathub that is on: what someone adds has to show up on Today too.
+    fn feed(&self, a: &Value) -> Value {
+        let on = |s: &str| a["only"].as_array().is_none_or(|o| o.iter().any(|x| x == s));
+        let mut out = vec![];
+        if self.phone.is_some() || android::ready(&*self.runner) {
+            let l = fdroid::fresh(&self.apks(), &self.repos(), 9);
+            out.push(json!({ "id": "droid", "title": "From the stores you added", "apps": merge::merge(l) }));
+        }
+        if on("flatpak") {
+            for r in self.other_remotes() {
+                match self.remote_apps(&r) {
+                    Ok(l) => {
+                        let all = l.len();
+                        let apps = l.into_iter().take(6).collect();
+                        out.push(json!({ "id": format!("remote:{r}"), "title": r, "all": all, "apps": merge::merge(apps) }));
+                    }
+                    Err(e) => log::note(&format!("{r} didn't say what it has: {e}")),
+                }
+            }
+        }
+        let desk = addons::desktop(&*self.runner);
+        if !desk.is_empty() && on(desk) {
+            let l = addons::browse(&*self.runner, "", "new", "", 1).unwrap_or_default();
+            out.push(json!({ "id": "addons", "title": "New for your desktop", "apps": l.into_iter().take(6).collect::<Vec<_>>() }));
+        }
+        out.retain(|s| s["apps"].as_array().is_some_and(|l| !l.is_empty()));
+        json!(out)
+    }
+
     fn search(&self, a: &Value) -> Value {
         let q = text(a, "q");
         // The catalog has names, icons and pictures, so it is asked first; Flatpak's own search is the
@@ -428,6 +498,12 @@ impl App {
         if flat && !cfg!(windows) {
             let mut found: Vec<Package> =
                 cards.iter().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
+            // Flathub's catalog doesn't know what other remotes have, but Flatpak does.
+            let others = if cards.is_empty() { vec![] } else { self.other_remotes() };
+            if let Some(f) = sources::get("flatpak").filter(|_| !others.is_empty()) {
+                let more = self.read(f, &Query::Search(q.into())).unwrap_or_default();
+                found.extend(more.into_iter().filter(|p| others.contains(&p.origin)));
+            }
             found.append(&mut l);
             l = found;
         }
@@ -1631,6 +1707,32 @@ mod tests {
         assert_eq!(apt["from"].as_array().unwrap().len(), 1);
         let npm = r.iter().find(|x| x["from"][0]["source"] == "npm").unwrap();
         assert_eq!((npm["type"].as_str(), npm["icon"].as_str()), (Some("cli"), Some("")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_added_remote_is_searched_and_shown() {
+        let (a, _) = app(vec![
+            ("https://flathub.org/api/v2/search", Ok(r#"{"hits":[{"app_id":"org.example.Pigment","name":"Pigment","type":"desktop-application"}]}"#)),
+            ("flatpak remotes", Ok("flathub\tFlathub\thttps://dl.flathub.org/repo/\tsystem\nnightly\tNightly\thttps://example.org/repo/\tuser\n")),
+            ("flatpak search", Ok("org.example.Pigment\tPigment\t4\tflathub\tPaint\norg.example.Dawn\tDawn\t1\tnightly\tNew\n")),
+            ("flatpak remote-ls --app", Ok("org.example.Dawn\tDawn\t1\tnightly\tNew\n")),
+        ]);
+        let v = a.call("search", &json!({ "q": "a" })).unwrap();
+        let l: Vec<&str> = v["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["from"][0]["source"] == "flatpak")
+            .map(|r| text(r, "name"))
+            .collect();
+        assert!(l.contains(&"Dawn") && l.contains(&"Pigment"), "{l:?}");
+        let f = a.call("feed", &json!({ "only": ["flatpak"] })).unwrap();
+        assert_eq!(
+            (f[0]["title"].as_str(), f[0]["apps"][0]["from"][0]["origin"].as_str()),
+            (Some("nightly"), Some("nightly"))
+        );
+        assert!(a.call("feed", &json!({ "only": ["snap"] })).unwrap().as_array().unwrap().is_empty());
     }
 
     #[test]

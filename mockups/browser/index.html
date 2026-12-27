@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FluidStore browser prompt mockup</title>
+<meta name="claude:search" content="Clickable mockup of an app store on a computer without a supported browser. Pressing Get on a web app opens a prompt that says none was found, lets you pick a browser, installs it with progress and then adds the web app. Switches between Linux, Windows and a computer without any source. Dark desktop app look with made-up data.">
+<link rel="stylesheet" href="styles.css">
+<style>.mbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px 14px;background:#0b0c0f;color:#cfd3da;font-size:13px;flex:none}.mbar button{padding:4px 11px;border-radius:8px;background:#22252c;color:#e8eaee;font-weight:600}.mbar button.on{background:#0071e3;color:#fff}.mbar span{margin-left:8px}.app{flex:1!important;height:auto!important;min-height:0}</style>
+</head>
+<body>
+<div class="mbar"><b>Mockup</b><button data-m="linux">Linux</button><button data-m="windows">Windows</button><button data-m="none">Nothing to install from</button><span>Press Get on any web app</span></div>
+<div id="app" class="app" tabindex="-1"></div>
+<script>
+let on = "linux"; try { on = sessionStorage.getItem("mock") || on; } catch { /* a private window */ }
+window.MOCK = { linux: "nobrowser&theme=dark", windows: "nobrowser&win&theme=dark", none: "nobrowser&nosource&theme=dark" }[on];
+document.querySelectorAll("[data-m]").forEach((b) => { b.classList.toggle("on", b.dataset.m === on); b.onclick = () => { try { sessionStorage.setItem("mock", b.dataset.m); } catch { /* stays on the first */ } location.reload(); }; });
+</script>
+<script src="engine.js"></script>
+<script src="glyphs.js"></script>
+<script src="icons.js"></script>
+<script src="core.js"></script>
+<script src="themes.js"></script>
+<script src="views.js"></script>
+<script src="pages.js"></script>
+<script src="actions.js"></script>
+<script>const go = setInterval(() => { if (!FS.S.inst || FS.S.checking) return; clearInterval(go); FS.S.set.no = ["flatpak", "flathub", "android"]; FS.A.root("web"); setTimeout(() => FS.A.get("web:https://www.youtube.com/"), 700); }, 80);</script>
+</body>
+</html>

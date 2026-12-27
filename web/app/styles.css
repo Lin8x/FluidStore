@@ -348,7 +348,7 @@ select option{background:var(--card);color:var(--ink)}
 .lively .nav button:hover svg{animation:nudge .4s}@keyframes nudge{40%{transform:scale(1.2) rotate(-6deg)}}
 .lively .empty .ic{animation:float 4s ease-in-out infinite;animation-delay:var(--now)}@keyframes float{50%{transform:translateY(-7px)}}
 .lively .pbar:not(.wait) i{background:linear-gradient(90deg,var(--accf),var(--acc),var(--accf)) 0 0/200% 100%;animation:shine 1.6s linear infinite;animation-delay:var(--now)}@keyframes shine{to{background-position:-200% 0}}
-.blend *{transition:none!important}::view-transition-old(root),::view-transition-new(root){animation-duration:.32s}
+.blend *{animation:none!important;transition:background-color .34s,color .34s,border-color .34s,fill .34s,stroke .34s,box-shadow .34s!important}
 /* first run */
 .enter .wd{display:inline-block;animation:rise .5s cubic-bezier(.2,1.2,.3,1) both;animation-delay:calc(var(--el) + var(--i)*80ms + 200ms)}
 .enter .rise{animation:rise .5s both;animation-delay:calc(var(--el) + var(--i)*70ms + 200ms)}

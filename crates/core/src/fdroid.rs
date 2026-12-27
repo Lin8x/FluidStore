@@ -588,6 +588,40 @@ pub fn browse(apps: &[Apk], one: &str, n: usize) -> Value {
     json!(l.collect::<Vec<_>>())
 }
 
+/// Everything one catalog has, newest first.
+pub fn of(apps: &[Apk], from: &str, one: &str) -> Value {
+    let mut l: Vec<&Apk> =
+        apps.iter().filter(|a| source(&a.repo) == from && (one.is_empty() || group(a) == one)).collect();
+    l.sort_by_key(|a| std::cmp::Reverse(a.updated));
+    let all = l.len();
+    json!([{ "group": if one.is_empty() { "All apps" } else { one }, "all": all, "apps": cards(l.into_iter().map(package).collect()) }])
+}
+
+/// What the smaller catalogs have that is new, a few from each so none of them hides the others.
+pub fn fresh(apps: &[Apk], repos: &[Repo], most: usize) -> Vec<Package> {
+    let small: Vec<&Repo> =
+        repos.iter().filter(|r| r.on && !["fdroid", "izzy"].contains(&r.id.as_str())).collect();
+    let mut by: Vec<Vec<&Apk>> = small
+        .iter()
+        .map(|r| {
+            let mut l: Vec<&Apk> = apps.iter().filter(|a| a.repo == r.id).collect();
+            l.sort_by_key(|a| a.updated);
+            l
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    while out.len() < most && by.iter().any(|l| !l.is_empty()) {
+        for l in &mut by {
+            if let Some(a) = l.pop().filter(|a| seen.insert(a.id.clone())) {
+                out.push(package(a));
+            }
+        }
+    }
+    out.truncate(most);
+    out
+}
+
 /// The first `n` apps with all their copies.
 fn first(l: Vec<&Apk>, n: usize) -> Vec<Package> {
     let mut seen = std::collections::HashSet::new();
@@ -709,6 +743,11 @@ mod tests {
         let v = browse(&[a("fdroid"), a("izzy")], "", 6);
         assert_eq!((v[0]["all"].as_u64(), v[0]["apps"][0]["from"].as_array().unwrap().len()), (Some(1), 2));
         assert_eq!(v[0]["apps"][0]["from"][1]["source"], "droid-izzy");
+        let b = |id: &str, repo: &str, updated: i64| Apk { id: id.into(), updated, ..a(repo) };
+        let apps = [b("f", "fdroid", 9), b("old", "microg", 1), b("new", "microg", 5), b("x", "own-x", 2)];
+        let ids: Vec<String> = fresh(&apps, &l, 3).into_iter().map(|p| p.id).collect();
+        assert_eq!(ids, ["new", "x", "old"], "each added catalog shows up, and F-Droid itself doesn't");
+        assert_eq!(of(&apps, "droid-microg", "")[0]["all"], 2);
     }
 
     #[test]

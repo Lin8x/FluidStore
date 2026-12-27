@@ -51,6 +51,8 @@ const ALLOWED: &[&str] = &[
     "github",
     "schedule",
     "snapshot",
+    "feed",
+    "remote_apps",
     "link",
     "plan",
     "open",

@@ -77,6 +77,19 @@ pub fn remotes() -> Plan {
     Plan::new("flatpak", &["remotes", "--columns=name,title,url,options"])
 }
 
+/// Gets the list of a remote, so its apps can be found. Flatpak doesn't do that when one is added.
+pub fn fetch_list(name: &str) -> Result<Plan, Error> {
+    Ok(Plan::new("flatpak", &["update", "--appstream", "-y", "--noninteractive", check_id(name)?]))
+}
+
+/// Everything one remote offers, in the same columns as a search.
+pub fn offers(name: &str) -> Result<Plan, Error> {
+    Ok(Plan::new(
+        "flatpak",
+        &["remote-ls", "--app", "--columns=application,name,version,origin,description", check_id(name)?],
+    ))
+}
+
 pub fn read_remotes(out: &str) -> Value {
     json!(out
         .lines()
