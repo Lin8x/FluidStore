@@ -11,7 +11,8 @@ const press = (words, s = 40) => until("Android's button " + words, () => { sh("
 const giveUp = (why) => { console.log("FAIL", why); try { shot("failed"); fs.writeFileSync("test-results/logcat.txt", sh("logcat", "-d", "-t", "4000")); } catch { /* the emulator is gone */ } process.exit(1); };
 setTimeout(() => giveUp("it took longer than 9 minutes"), 54e4);
 try {
-  sh("install", "-r", apk); sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1");
+  // The emulator's own home screen sometimes freezes, and its message covers everything. FluidStore freezing still counts, see the end.
+  sh("shell", "settings", "put", "global", "hide_error_dialogs", "1"); sh("install", "-r", apk); sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1");
  // Android 10 comes with a WebView that is too old, so there is only one thing to check.
   if (+sh("shell", "getprop", "ro.build.version.sdk") < 30) { await until("a word about the old WebView", () => { sh("shell", "uiautomator", "dump", "/sdcard/w.xml"); return sh("shell", "cat", "/sdcard/w.xml").includes("One update first"); }); await wait(800); shot("1-old"); ok("an old WebView gets a clear message, not a white screen"); process.exit(0); }
   const [device] = await _android.devices(), view = await device.webView({ pkg: ID }), p = await view.page(), S = (f, a) => p.evaluate(f, a);
@@ -41,5 +42,6 @@ try {
   sh("shell", "input", "keyevent", "BACK"); await wait(600); sh("shell", "input", "keyevent", "BACK"); await wait(800); ok("back goes back: " + await S(() => FS.S.stack[FS.S.stack.length - 1].v));
   // That second one left the app, as it should.
   sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1500); await S(() => FS.A.root("fluid")); console.log("Fluid apps:", JSON.stringify(await S(() => FS.S.fluid?.map((x) => [x.id, !!x.can])))); await until("the Fluid apps", () => S(() => FS.S.fluid?.some((x) => x.can))); await wait(800); shot("12-fluid"); ok("the Fluid apps have files for phones: " + await S(() => FS.S.fluid.filter((x) => x.can).length));
+  if (sh("logcat", "-d").includes("ANR in " + ID)) throw new Error("FluidStore froze");
   const mine = await S(() => FS.S.inst.filter((x) => x.what === "app").length); ok("it lists apps: " + mine); fs.writeFileSync("test-results/log.txt", await S(() => FS.call("log"))); process.exit(0);
 } catch (e) { giveUp(e.message); }
