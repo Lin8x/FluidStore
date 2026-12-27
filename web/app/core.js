@@ -99,14 +99,21 @@ const FS = (() => {
   function icon(c, s) {
     const z = s ? ` style="--s:${s}px"` : "", i = c.icon || "";
     if (/^https:\/\/images\.pling\.com\//.test(i)) return `<span class="ic pic"${z}><img src="${esc(i)}" alt="" loading="lazy" data-fall="${esc(c.key || "")}"></span>`;
-    if (i.startsWith("https://") && (HOSTS.test(i) || (S.droid?.repos || []).some((x) => !x.id.startsWith("own-") && i.startsWith(x.url)))) return `<span class="ic web"${z}><img src="${esc(i)}" alt="" loading="lazy" data-fall="${esc(c.key || "")}"></span>`;
     if (i.startsWith("fluid/") || i.startsWith("sites/")) return `<span class="ic img"${z}><img src="${esc(i)}" alt=""></span>`;
-    if ((i.startsWith("/") || i.startsWith("phone:")) && local[i] !== "") return `<span class="ic loc"${z}><img ${local[i] ? `src="${local[i]}"` : `data-p="${esc(i)}"`} alt="" data-fall="${esc(c.key || "")}"></span>`;
+    if ((i.startsWith("/") || i.startsWith("phone:") || i.startsWith("https://") && (HOSTS.test(i) || (S.droid?.repos || []).some((x) => i.startsWith(x.url)))) && local[i] !== "") return `<span class="ic shp"${z}><img ${local[i] ? `src="${local[i]}"` : `data-p="${esc(i)}"`} alt="" data-fall="${esc(c.key || "")}"></span>`;
     if (i.startsWith("web:")) return `<span class="ic letter"${s ? ` style="--s:${s}px;` : ' style="'}--c1:color-mix(in srgb,#${i.slice(4)} 82%,#fff);--c2:#${i.slice(4)}"><b>${esc([...c.name][0].toUpperCase())}</b></span>`;
     const h = [...(c.name || "x")].reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 7), k = Object.values(C)[h % 11], t = TYPES[c.type] || TYPES.app, [a, b, f] = c.type === "cli" ? ["#333c50", "#12161f", k[0]] : c.type === "package" ? ["#ffffff", "#dde3ec", "#8a5a2c"] : [k[0], k[1], "#fff"];
     return `<span class="ic none" style="--c1:${a};--c2:${b};--gi:${f};${s ? `--s:${s}px` : ""}"><svg viewBox="0 0 24 24">${GLYPHS[t[1]]}</svg></span>`;
   }
-  const see = new IntersectionObserver((e) => e.forEach(async (x) => { if (!x.isIntersecting) return; see.unobserve(x.target); const p = x.target.dataset.p; if (!p) return; local[p] ??= await invoke("app_icon", { path: p }).catch(() => ""); if (local[p]) x.target.src = local[p]; else fall(x.target); }), { rootMargin: "300px" });
+  /** Fetches an icon and gives it the shape all of them have. A few at a time, each one once. */
+  const line = [], going = {}; let busy = 0;
+  const shaped = (p) => going[p] ??= new Promise((ok) => { line.push([p, ok]); step(); }).then((v) => { local[p] = v; delete going[p]; return v; });
+  async function step() {
+    if (busy >= 6 || !line.length) return; const [p, ok] = line.shift(); busy++;
+    try { ok(await SHAPE.icon(await (p.startsWith("https://") ? call("picture", { url: p }) : invoke("app_icon", { path: p })))); } catch { ok(""); }
+    busy--; step();
+  }
+  const see = new IntersectionObserver((e) => e.forEach(async (x) => { if (!x.isIntersecting) return; see.unobserve(x.target); const p = x.target.dataset.p; if (!p) return; const v = local[p] ?? await shaped(p); if (v) x.target.src = v; else fall(x.target); }), { rootMargin: "300px" });
   function fall(img) { const w = img.closest(".ic"), c = REG[img.dataset.fall] || { name: img.dataset.fall || "x", type: "app" }; if (!w) return; const d = document.createElement("div"); d.innerHTML = icon({ ...c, icon: "" }); d.firstChild.style.setProperty("--s", w.style.getPropertyValue("--s") || ""); w.replaceWith(d.firstChild); }
   document.addEventListener("error", (e) => { if (e.target.tagName === "IMG" && "fall" in e.target.dataset) fall(e.target); else if (e.target.closest?.(".shots")) e.target.closest("figure").remove(); }, true);
   const tile = (gl, c, s = 32) => `<span class="ic tl" style="--c1:${C[c][0]};--c2:${C[c][1]};--s:${s}px"><svg viewBox="0 0 24 24">${GLYPHS[gl]}</svg></span>`;

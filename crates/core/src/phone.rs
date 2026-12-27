@@ -5,6 +5,7 @@ use crate::source::{Error, Package};
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 /// An app Android has.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -25,9 +26,13 @@ pub trait Phone: Send + Sync {
     /// Android's own version, such as 34.
     fn sdk(&self) -> u32;
     fn list(&self) -> Result<Vec<Installed>, Error>;
-    /// Hands a file to Android and waits until it is installed. Returns the app's id.
-    fn install(&self, file: &Path) -> Result<String, Error>;
-    fn remove(&self, id: &str) -> Result<(), Error>;
+    /// Whether the person lets FluidStore install apps. Android has a switch for that.
+    fn allowed(&self) -> bool;
+    /// Opens that switch and waits until the person comes back. Says whether it is on now.
+    fn allow(&self) -> Result<bool, Error>;
+    /// Hands a file to Android and waits until it is installed, or until `stop`. Returns the app's id.
+    fn install(&self, file: &Path, stop: &AtomicBool) -> Result<String, Error>;
+    fn remove(&self, id: &str, stop: &AtomicBool) -> Result<(), Error>;
     fn open(&self, id: &str) -> Result<(), Error>;
     /// Opens a market: or https: address in whatever app takes it.
     fn view(&self, url: &str) -> Result<(), Error>;
@@ -70,10 +75,10 @@ fn twin<'a>(p: &Installed, apps: &'a [Apk]) -> Option<&'a Apk> {
         .max_by_key(|a| a.number)
 }
 
-/// Apps for the Installed page. The Fluid apps are listed on their own, and parts of Android only when
-/// someone can open them.
+/// Apps for the Installed page. The Fluid apps are listed on their own. Everything someone can open or
+/// added is an app, also when it came with the phone. The rest are parts of Android.
 pub fn here(l: &[Installed], apps: &[Apk], saved: &Value) -> Vec<Package> {
-    let l = l.iter().filter(|p| !is_fluid(&p.id) && (!p.system || p.opens));
+    let l = l.iter().filter(|p| !is_fluid(&p.id));
     l.map(|p| {
         let a = twin(p, apps);
         let (source, id) = match (link(saved, &p.id), a) {
@@ -87,7 +92,7 @@ pub fn here(l: &[Installed], apps: &[Apk], saved: &Value) -> Vec<Package> {
             name: p.name.clone(),
             summary: a.map(|a| a.summary.clone()).unwrap_or_default(),
             version: p.version.clone(),
-            what: if p.system { "package" } else { "app" }.into(),
+            what: if p.system && !p.opens { "package" } else { "app" }.into(),
             icon: a
                 .map(|a| a.icon.clone())
                 .filter(|i| !i.is_empty())
@@ -197,12 +202,28 @@ mod tests {
             has("b", 1, "zz"),
             has("io.github.lin8x.fluidmusic", 1, "x"),
             Installed { system: true, opens: false, ..has("part", 1, "s") },
+            Installed { system: true, ..has("camera", 1, "s") },
             has("c", 1, "q"),
         ];
         let saved = json!([{ "repo": "someone/lantern", "pkg": "c" }]);
         let h = here(&l, &apps, &saved);
         let s: Vec<(&str, &str)> = h.iter().map(|p| (p.source.as_str(), p.id.as_str())).collect();
-        assert_eq!(s, [("droid-izzy", "a"), ("android", "b"), ("link", "someone/lantern")]);
+        assert_eq!(
+            s,
+            [
+                ("droid-izzy", "a"),
+                ("android", "b"),
+                ("android", "part"),
+                ("android", "camera"),
+                ("link", "someone/lantern")
+            ]
+        );
+        let kinds: Vec<&str> = h.iter().map(|p| p.what.as_str()).collect();
+        assert_eq!(
+            kinds,
+            ["app", "app", "package", "app", "app"],
+            "an app that came with the phone is an app"
+        );
         let u = updates(&l, &apps, &saved);
         assert_eq!((u.len(), u[0].new_version.as_str()), (1, "1.7"));
     }

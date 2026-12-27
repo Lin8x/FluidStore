@@ -6,6 +6,8 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Manager, Runtime};
 
@@ -26,6 +28,11 @@ impl<R: Runtime> Handle<R> {
 #[derive(Deserialize)]
 struct One {
     value: String,
+}
+
+#[derive(Deserialize)]
+struct Yes {
+    value: bool,
 }
 
 pub struct Android<R: Runtime>(pub tauri::AppHandle<R>, pub u32);
@@ -52,7 +59,41 @@ impl<R: Runtime> Android<R> {
     }
 }
 
+impl<R: Runtime> Android<R> {
+    /// Asks something that may take as long as the person likes, and takes it back on `stop`.
+    fn wait<T: DeserializeOwned + Send + 'static>(
+        &self,
+        what: &'static str,
+        with: Value,
+        stop: &AtomicBool,
+    ) -> Result<T, Error> {
+        let (say, hear) = std::sync::mpsc::channel();
+        let (me, w) = (Android(self.0.clone(), self.1), with.clone());
+        std::thread::spawn(move || say.send(me.ask::<T>(what, w)));
+        let mut told = false;
+        loop {
+            match hear.recv_timeout(Duration::from_millis(120)) {
+                Ok(r) => return r,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => return Err(Error::Failed("Android didn't answer.".into())),
+            }
+            if stop.load(Ordering::Relaxed) {
+                if std::mem::replace(&mut told, true) {
+                    return Err(Error::Stopped);
+                }
+                let _ = self.ask::<Value>("cancel", with.clone());
+            }
+        }
+    }
+}
+
 impl<R: Runtime> Phone for Android<R> {
+    fn allowed(&self) -> bool {
+        self.ask::<Yes>("allowed", json!({})).is_ok_and(|v| v.value)
+    }
+    fn allow(&self) -> Result<bool, Error> {
+        self.ask::<Yes>("allow", json!({})).map(|v| v.value)
+    }
     fn sdk(&self) -> u32 {
         self.1
     }
@@ -63,11 +104,11 @@ impl<R: Runtime> Phone for Android<R> {
         }
         self.ask::<List>("list", json!({})).map(|l| l.apps)
     }
-    fn install(&self, file: &Path) -> Result<String, Error> {
-        self.ask::<One>("install", json!({ "path": file })).map(|v| v.value)
+    fn install(&self, file: &Path, stop: &AtomicBool) -> Result<String, Error> {
+        self.wait::<One>("install", json!({ "path": file }), stop).map(|v| v.value)
     }
-    fn remove(&self, id: &str) -> Result<(), Error> {
-        self.ask::<Value>("remove", json!({ "id": id })).map(|_| ())
+    fn remove(&self, id: &str, stop: &AtomicBool) -> Result<(), Error> {
+        self.wait::<Value>("remove", json!({ "id": id }), stop).map(|_| ())
     }
     fn open(&self, id: &str) -> Result<(), Error> {
         self.ask::<Value>("open", json!({ "id": id })).map(|_| ())

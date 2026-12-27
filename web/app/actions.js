@@ -21,10 +21,17 @@
     S.jobs[job] = { job, source: p.source, id: p.id, name, word: word[action], action, percent: null, step: "", all: action === "update-all", with: more.with, ids: more.ids };
     S.outs[job] = { job, source: p.source, id: p.id, key: c?.key || "", icon: c ? "" : p.source, name: more.with ? more.with.map((x) => src(x).name).join(" and ") : name, action, text: "", state: "", why: "" }; for (const k of Object.keys(S.outs).slice(0, -30)) if (!S.jobs[k]) delete S.outs[k];
     const icon = p.source === "fluid" ? fluidIcon(p.id) : Promise.resolve(p.source === "web" ? (action === "install" ? siteIcon(c || p, p) : "") : "");
-    icon.then((i) => invoke("job", { args: { job, source: p.source, action, id: p.id || "", origin: p.origin || "", ...more, name, icon: i } })).catch((e) => over({ job, state: "failed", why: String(e) }));
+    const asks = FS.phone() && ["install", "update"].includes(action); if (asks) { S.jobs[job].wait = { action, p, more }; S.jobs[job].step = "Waiting for your permission"; }
+    Promise.all([icon, !asks || permit()]).then(([i, yes]) => { const j = S.jobs[job]; if (!j) return; if (!yes) return over({ job, state: "stopped" }); if (j.wait) { delete j.wait; j.step = ""; } return invoke("job", { args: { job, source: p.source, action, id: p.id || "", origin: p.origin || "", ...more, name, icon: i } }); }).catch((e) => over({ job, state: "failed", why: String(e) }));
     if (c) paint(c); if (S.jobs[job]?.all || cur().v === "activity") render(1);
     return new Promise((ok) => (waiting[job] = ok));
   }
+  /** Android has one switch that lets FluidStore install apps. Everything that needs it waits for one answer. */
+  let asking = null, answer = null;
+  const permit = () => asking ||= (async () => { if (await call("may_install").catch(() => true)) return true; S.permitOff = 0; S.sheet = "permit"; render(1); const t = setInterval(() => S.sheet !== "permit" && permitted(false), 300); return new Promise((ok) => (answer = (v) => { clearInterval(t); ok(v); })); })().then((v) => { asking = answer = null; return v; });
+  const permitted = (v) => { if (!answer) return; answer(v); if (S.set.resume) { delete S.set.resume; FS.save(); } };
+  /** Some phones close an app when its switch changes. What was waiting is written down and goes on after. */
+  async function carryOn() { const r = S.set.resume; if (!r) return; delete S.set.resume; FS.save(); if (!FS.phone() || Date.now() - r.t > 9e5 || !await call("may_install").catch(() => false)) return; toast("Thanks. Carrying on where you left off"); for (const x of r.l) run(x.action, x.p, REG[keyOf(x.p)] || card(x.p), x.more); }
   /** The finished icon that comes with FluidStore, or a drawn one for a site that offers none of its own. */
   const siteIcon = async (c, p) => { const i = c.icon || p.icon || ""; if (!i.startsWith("sites/")) return letterIcon(c, p); try { const b = await (await fetch(i)).blob(); return await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(b); }); } catch { return letterIcon(c, p); } };
   const letterIcon = (c, p) => { const k = /^web:[0-9a-f]{6}$/.test(p.icon || "") ? "#" + p.icon.slice(4) : "#1062e6"; return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect x="4" y="4" width="120" height="120" rx="28" fill="${k}"/><text x="64" y="88" font-family="sans-serif" font-size="68" font-weight="700" text-anchor="middle" fill="#fff">${esc([...c.name][0].toUpperCase())}</text></svg>`; };
@@ -53,7 +60,7 @@
   let ft = 0; const refluid = async () => { if (Date.now() - ft > 6e4) { ft = Date.now(); await FS.loadFluid(true); } };
   T.event.listen("job", ({ payload: e }) => {
     const j = S.jobs[e.job]; if (!j) return; if (e.state !== "running") return over(e);
-    j.percent = e.percent ?? j.percent; j.step = e.step || j.step;
+    if (!j.stopping) { j.percent = e.percent ?? j.percent; j.step = e.step || j.step; }
     const o = S.outs[e.job]; if (o && e.out) { o.text = (o.text + e.out).slice(-2e5); app.querySelectorAll(`[data-out="${j.job}"]`).forEach((n) => { const low = n.scrollHeight - n.scrollTop - n.clientHeight < 40; if (n.textContent.length > 2.4e5 || n.textContent === "Nothing printed yet") n.textContent = o.text; else n.append(e.out); if (low) n.scrollTop = n.scrollHeight; }); } const c = Object.values(REG).find((c) => c.from.some((p) => p.source === j.source && p.id === j.id)); if (c) paint(c);
     app.querySelectorAll(`[data-step="${j.job}"]`).forEach((n) => (n.textContent = j.step || "Working")); app.querySelectorAll(`[data-bar="${j.job}"] i`).forEach((n) => { n.style.width = (j.percent ?? 30) + "%"; n.parentNode.classList.toggle("wait", j.percent == null); }); app.querySelectorAll(`[data-pct="${j.job}"]`).forEach((n) => (n.textContent = j.percent != null ? j.percent + "%" : ""));
   });
@@ -135,7 +142,8 @@ let bt; const theme = (soft) => {
     if (S.droid?.ready && S.droid.apps) await run("refresh", { source: "fdroid", name: "Android apps" }).then(() => FS.loadUpdates()); await selfCheck(); S.set.checked = Date.now() / 1000; FS.save(); S.checking = false; render(1); byItself();
   }
   /** Installs what the person said may install alone. Nothing here ever needs a password. */
-  function byItself() {
+  async function byItself() {
+    if (FS.phone() && !await call("may_install").catch(() => true)) return;
     const l = (S.upd || []).filter((p) => FS.quiet(p.source) && (S.set.auto === "install" || S.set.keep.includes(keyOf(p))) && !FS.jobOf(card(p))); if (!l.length) return;
     toast(`Updating ${l.length === 1 ? l[0].name : l.length + " apps"} by itself`); l.forEach((p) => run("update", S.instMap[keyOf(p)] || p, card(p)));
   }
@@ -213,7 +221,8 @@ let bt; const theme = (soft) => {
       run("install", best(c), c, S.f.file ? { file: S.f.file } : {});
     }, nofind: () => { const c = REG[S.finding]; S.finding = ""; if (c) paint(c); }, update: (k) => { const p = S.instMap[k], c = Object.values(REG).find((c) => c.from.some((x) => keyOf(x) === k)) || (p && card(p)); S.sheet = null; if (p && c) { if (S.drawn) render(1); run("update", p, c); } },
     open: (k) => { const p = S.instMap[k]; if (!p) return; if (S.sheet) { S.sheet = null; render(1); } if (!p.opens) return A.manage(k); if (["kde", "gnome"].includes(p.source)) return call("use", { source: p.source, id: p.id }).then((m) => toast(m)).catch(oops); toast(`Opening ${p.name}`); call("open", { source: p.source, id: p.id, name: p.name }).catch(oops); },
-    stop: (j) => call("stop", { job: j }), choose: (v) => { const [k, to] = v.split("|"), c = REG[k], o = own(c), p = c.from.find((x) => keyOf(x) === to); if (o && keyOf(o) === to) return A.close(); if (o) { S.sheet = `swap:${v}`; return render(1); } S.sheet = null; render(1); run("install", p, c); },
+    stop: (id) => { const j = S.jobs[id]; if (!j || j.stopping) return; if (j.wait) return over({ job: id, state: "stopped" }); j.stopping = 1; j.percent = null; j.step = "Stopping"; call("stop", { job: id }); render(1); },
+    permitgo: async () => { S.set.resume = { t: Date.now(), l: Object.values(S.jobs).filter((j) => j.wait).map((j) => j.wait) }; FS.save(); let on = false; try { on = await call("allow_install"); } catch (e) { S.permitWhy = String(e); } if (on) { S.sheet = null; permitted(true); } else { S.permitOff = 1; delete S.set.resume; FS.save(); } render(1); }, choose: (v) => { const [k, to] = v.split("|"), c = REG[k], o = own(c), p = c.from.find((x) => keyOf(x) === to); if (o && keyOf(o) === to) return A.close(); if (o) { S.sheet = `swap:${v}`; return render(1); } S.sheet = null; render(1); run("install", p, c); },
     swapgo: async (v) => { const [k, to] = v.split("|"), c = REG[k], o = own(c), p = c.from.find((x) => keyOf(x) === to); S.sheet = null; render(1); if (await run("install", p, c) === "done" && await run("remove", o, c) === "done") toast(`${c.name} now comes from ${src(p.source).name}`); },
     remove: (k) => { const p = S.instMap[k], c = REG[k] || card(p), purge = !!S.f.purge; S.sheet = null; S.f.purge = 0; if (cur().v === "manage") S.stack.pop(); render(1); run("remove", p, c, { purge }).then((r) => r === "done" && toast(`${p.name} was removed`, purge ? null : () => run("install", p, c))); },
     updall: () => {
@@ -282,6 +291,8 @@ let bt; const theme = (soft) => {
       const ux = { ArrowLeft: -1, ArrowRight: 1 }[e.key] || 0, uy = { ArrowUp: -1, ArrowDown: 1 }[e.key] || 0, cx = from.x + from.width / 2, cy = from.y + from.height / 2; let hit, bd = 1e9; l.forEach((n) => { const r = n.getBoundingClientRect(), dx = r.x + r.width / 2 - cx, dy = r.y + r.height / 2 - cy, al = dx * ux + dy * uy, ac = Math.abs(dx * uy) + Math.abs(dy * ux); if (al > 4 && al + ac * 2.2 < bd) { bd = al + ac * 2.2; hit = n; } }); if (hit) { e.preventDefault(); hit.focus(); hit.scrollIntoView({ block: "nearest" }); }
     }
   });
+  // Apps come and go while FluidStore isn't in front.
+  let seen = 0; document.addEventListener("visibilitychange", () => { if (document.hidden || !FS.phone() || !S.inst || S.first || Object.keys(S.jobs).length || Date.now() - seen < 4e3) return; seen = Date.now(); Promise.all([FS.loadInstalled(), S.upd && FS.loadUpdates()]).then(() => !S.sheet && render(1)); });
   addEventListener("offline", () => { S.online = false; render(1); }); addEventListener("online", () => { if (!S.online) reload(); });
 
   // ---- start ----
@@ -292,7 +303,7 @@ let bt; const theme = (soft) => {
     if (S.set.seen && !S.set.known) { S.set.known = FS.NEWS().filter((x) => !["kde", "gnome"].includes(x)); FS.save(); }
     themes.paint(); render(); app.focus(); if (S.set.bg) schedule();
     if (S.set.news && S.set.news !== a.version && !S.first) call("details", { source: "link", id: "Lin8x/FluidStore" }).then((v) => { if (v.version === a.version && v.releases[0].text) { S.news = v.releases[0].text.replace(/^#+ /gm, "").replace(/\*\*/g, ""); S.sheet = "news"; render(1); } }).catch(() => {}); if (S.set.news !== a.version) { S.set.news = a.version; FS.save(); }
-    await Promise.all([loadFor(cur()), FS.loadDroid(), FS.loadFluid(false).then(FS.loadInstalled).then(() => render(1)), remotes()]); render(1);
+    await Promise.all([loadFor(cur()), FS.loadDroid(), FS.loadFluid(false).then(FS.loadInstalled).then(() => render(1)), remotes()]); render(1); carryOn();
     ft = Date.now(); if (S.first || !S.set.every) { await FS.loadFluid(true); return render(1); }
     if (due()) return checkAll(); S.checking = true; await Promise.all([FS.loadFluid(true), FS.loadUpdates()]); S.checking = false; if (!S.sheet) render(1);
   })();

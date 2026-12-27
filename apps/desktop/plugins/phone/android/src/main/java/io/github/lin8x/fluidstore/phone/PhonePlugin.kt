@@ -13,9 +13,12 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
 import android.webkit.WebView
@@ -42,6 +45,7 @@ import java.util.concurrent.Executors
 
 @InvokeArg class PathArgs { lateinit var path: String }
 @InvokeArg class IdArgs { lateinit var id: String }
+@InvokeArg class CancelArgs { var path: String = ""; var id: String = "" }
 @InvokeArg class UrlArgs { lateinit var url: String }
 @InvokeArg class SaveArgs { lateinit var name: String; lateinit var text: String }
 @InvokeArg class BarsArgs { lateinit var color: String; var dark: Boolean = true }
@@ -135,9 +139,18 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         work.execute {
             try {
                 val d = pm.getApplicationIcon(id)
-                val b = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
-                d.setBounds(0, 0, 144, 144)
-                d.draw(Canvas(b))
+                val n = 192
+                val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+                val c = Canvas(b)
+                if (d is AdaptiveIconDrawable) {
+                    // The whole square, without the shape this phone would cut out of it. FluidStore rounds
+                    // every icon the same way. A layer is 108 wide, and 72 of that are meant to be seen.
+                    val e = n / 4
+                    for (l in listOf(d.background, d.foreground)) l?.run { setBounds(-e, -e, n + e, n + e); draw(c) }
+                } else {
+                    d.setBounds(0, 0, n, n)
+                    d.draw(c)
+                }
                 val o = ByteArrayOutputStream()
                 b.compress(Bitmap.CompressFormat.PNG, 100, o)
                 invoke.resolve(JSObject().put("value", "data:image/png;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP)))
@@ -151,6 +164,70 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Questions that wait for Android's answer, by session number or package name. */
     private val waiting = ConcurrentHashMap<String, Invoke>()
+    /** Which question belongs to a file, so it can be taken back. */
+    private val byFile = ConcurrentHashMap<String, String>()
+    /** Android only lets an app show something while it is in front. Until then its questions wait here. */
+    private val held = ConcurrentHashMap<String, Intent>()
+    private val shown = ConcurrentHashMap.newKeySet<String>()
+    private val clock = Handler(Looper.getMainLooper())
+    private var front = true
+
+    override fun onPause() { front = false; clock.removeCallbacksAndMessages(null) }
+
+    override fun onResume() {
+        front = true
+        for (key in held.keys.toList()) held.remove(key)?.let { show(key, it) }
+        // Back from a question that was closed without an answer. A big app can take a while to install.
+        for (key in shown.toList()) clock.postDelayed({
+            if (shown.remove(key)) { end(key)?.reject("Android's question was closed without an answer. Try again."); drop(key) }
+        }, PATIENCE)
+    }
+
+    private fun show(key: String, ask: Intent) {
+        if (!front) { held[key] = ask; return }
+        try {
+            shown.add(key)
+            activity.startActivity(ask)
+        } catch (e: Exception) {
+            end(key)?.reject("Android couldn't show its question.")
+        }
+    }
+
+    /** Forgets a question and hands back who waits for it. */
+    private fun end(key: String): Invoke? {
+        held.remove(key); shown.remove(key); byFile.values.remove(key)
+        return waiting.remove(key)
+    }
+
+    private fun drop(key: String) {
+        key.removePrefix("session-").toIntOrNull()?.let { n -> runCatching { pm.packageInstaller.abandonSession(n) } }
+    }
+
+    @Command
+    fun cancel(invoke: Invoke) {
+        val a = invoke.parseArgs(CancelArgs::class.java)
+        val key = if (a.path != "") byFile[a.path] else "remove-${a.id}"
+        if (key != null) { end(key)?.reject("stopped"); drop(key) }
+        invoke.resolve(JSObject())
+    }
+
+    // ---- the switch that lets FluidStore install apps ----
+
+    @Command
+    fun allowed(invoke: Invoke) = invoke.resolve(JSObject().put("value", pm.canRequestPackageInstalls()))
+
+    @Command
+    fun allow(invoke: Invoke) {
+        if (pm.canRequestPackageInstalls()) return allowed(invoke)
+        try {
+            startActivityForResult(invoke, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)), "switched")
+        } catch (e: Exception) {
+            invoke.reject("This phone doesn't have that page. Look in Android's settings for “Install unknown apps”.")
+        }
+    }
+
+    @ActivityCallback
+    fun switched(invoke: Invoke, r: ActivityResult) = allowed(invoke)
 
     private val results = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -159,12 +236,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                     @Suppress("DEPRECATION")
                     val ask = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                    if (ask == null) waiting.remove(key)?.reject("Android didn't show its question.")
-                    else activity.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    if (ask == null) end(key)?.reject("Android didn't show its question.")
+                    else if (waiting.containsKey(key)) show(key, ask)
                 }
-                PackageInstaller.STATUS_SUCCESS -> waiting.remove(key)?.resolve(JSObject().put("value", i.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME) ?: ""))
-                PackageInstaller.STATUS_FAILURE_ABORTED -> waiting.remove(key)?.reject("stopped")
-                else -> waiting.remove(key)?.reject(why(s, i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""))
+                PackageInstaller.STATUS_SUCCESS -> end(key)?.resolve(JSObject().put("value", i.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME) ?: ""))
+                PackageInstaller.STATUS_FAILURE_ABORTED -> end(key)?.reject("stopped")
+                else -> end(key)?.reject(why(s, i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""))
             }
         }
     }
@@ -188,8 +265,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     fun install(invoke: Invoke) {
         val file = File(invoke.parseArgs(PathArgs::class.java).path)
         if (!pm.canRequestPackageInstalls()) {
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)))
-            invoke.reject("Allow FluidStore to install apps on the page that just opened, then come back and try again.")
+            invoke.reject("FluidStore isn't allowed to install apps yet.")
             return
         }
         work.execute {
@@ -208,10 +284,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 installer.openSession(n).use { s ->
                     s.openWrite("base.apk", 0, file.length()).use { o -> file.inputStream().use { it.copyTo(o, 1 shl 17) }; s.fsync(o) }
                     waiting[key] = invoke
+                    byFile[file.path] = key
                     s.commit(answer(key).intentSender)
                 }
             } catch (e: Exception) {
-                waiting.remove(key)
+                end(key)
                 invoke.reject(e.message ?: "Android didn't take the file.")
             }
         }
@@ -225,7 +302,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         try {
             pm.packageInstaller.uninstall(id, answer(key).intentSender)
         } catch (e: Exception) {
-            waiting.remove(key)
+            end(key)
             invoke.reject(e.message ?: "Android didn't remove it.")
         }
     }
@@ -296,5 +373,6 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     companion object {
         private const val DONE = "io.github.lin8x.fluidstore.INSTALL_RESULT"
         private const val KEY = "fluidstore.key"
+        private const val PATIENCE = 120_000L
     }
 }

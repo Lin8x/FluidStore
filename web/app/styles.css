@@ -266,8 +266,9 @@ button.li:hover{background:var(--fill)}
 .cats.wide{grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(200*var(--u))),1fr))}
 .big .tag{white-space:normal}
 
-.ic.loc img,.ic.web img{width:100%;height:100%;object-fit:contain;display:block}
-.ic.loc,.ic.web{background:none;box-shadow:none;overflow:visible;border-radius:0}.ic.loc::before,.ic.web::before{content:none}
+/* An app's own icon. shape.js made it a full square, so it is rounded like every other one here. */
+.ic.shp{background:var(--fill)}.ic.shp::before{content:none}.ic.shp::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 .5px #0b122438}
+.ic.shp img{width:100%;height:100%;object-fit:cover;display:block}.ic.shp img:not([src]){visibility:hidden}
 .shots img{height:calc(250*var(--u));width:auto;border-radius:12px;display:block;box-shadow:0 0 0 1px var(--line);background:var(--fill)}
 .shots figure{margin:0}.txt-body{max-width:70ch;white-space:pre-line;overflow-wrap:anywhere}
 .fold-text{max-height:calc(150*var(--u));overflow:hidden;-webkit-mask:linear-gradient(#000 60%,#0000)}

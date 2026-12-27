@@ -459,9 +459,42 @@ impl Runner for System {
         *self.github.lock().unwrap_or_else(|e| e.into_inner()) = token.into();
     }
 
+    /// A connection that hangs can't be interrupted, so it runs beside this and is left behind on a stop.
     fn download(&self, url: &str, to: &Path, tell: Tell, stop: &AtomicBool) -> Result<String, Error> {
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        let part = to.with_extension(format!("{}-{n}.part", std::process::id()));
+        let over = std::sync::Arc::new(AtomicBool::new(false));
+        let (say, hear) = std::sync::mpsc::channel();
+        let (web, from, file, quit) = (self.web.clone(), url.to_string(), part.clone(), over.clone());
+        let work = std::thread::spawn(move || {
+            let r = fetch(&web, &from, &file, &mut |p| drop(say.send(p)), &quit);
+            if quit.load(Ordering::Relaxed) || r.is_err() {
+                let _ = std::fs::remove_file(&file);
+            }
+            r
+        });
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                over.store(true, Ordering::Relaxed);
+                return Err(Error::Stopped);
+            }
+            match hear.recv_timeout(Duration::from_millis(100)) {
+                Ok(p) => tell(p),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => break,
+            }
+        }
+        let hash = work.join().map_err(|_| Error::Failed("The download broke off.".into()))??;
+        std::fs::rename(&part, to).map_err(|e| Error::Failed(format!("The file couldn't be saved: {e}")))?;
+        Ok(hash)
+    }
+}
+
+fn fetch(web: &ureq::Agent, url: &str, to: &Path, tell: Tell, stop: &AtomicBool) -> Result<String, Error> {
+    {
         use sha2::{Digest, Sha256};
-        let mut r = self.web.get(url).call().map_err(web_error)?;
+        let mut r = web.get(url).call().map_err(web_error)?;
         let all =
             r.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
         let io = |e: std::io::Error| Error::Failed(format!("The file couldn't be saved: {e}"));

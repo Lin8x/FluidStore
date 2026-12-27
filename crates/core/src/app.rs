@@ -15,6 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// What a phone does once the file is there.
+const ASKS: &str = "Installing. Android may ask you to confirm";
+
 pub struct App {
     runner: Box<dyn Runner>,
     dirs: Vec<PathBuf>,
@@ -153,6 +156,9 @@ impl App {
                 self.repo(&json!({ "id": text(a, "id"), "on": a["on"] }), false).map(|_| Value::Null)
             }
             "repo_remove" => self.repo(&json!({ "id": text(a, "id") }), true).map(|_| Value::Null),
+            "may_install" => Ok(json!(self.phone.as_ref().is_none_or(|p| p.allowed()))),
+            "allow_install" => self.phone()?.allow().map(|v| json!(v)),
+            "picture" => self.picture(text(a, "url")).map(|v| json!(v)),
             "play_open" if self.phone.is_some() => {
                 let url = match (text(a, "id"), text(a, "q")) {
                     ("", q) => format!("market://search?c=apps&q={}", encoded(q)),
@@ -803,7 +809,10 @@ impl App {
             (text(a, "job").to_string(), text(a, "source").to_string(), text(a, "id").to_string());
         let stop = Arc::new(AtomicBool::new(false));
         self.stops.lock().unwrap().insert(job.clone(), stop.clone());
-        let lane = if own_source(&src) && !fdroid::is(&src) {
+        // Android shows one question at a time, so on a phone everything takes turns.
+        let lane = if self.phone.is_some() && src != "web" {
+            "android".into()
+        } else if own_source(&src) && !fdroid::is(&src) {
             format!("{src}:{id}")
         } else if fdroid::is(&src) {
             "android".into()
@@ -812,7 +821,20 @@ impl App {
         };
         let lane = self.busy.lock().unwrap().entry(lane).or_default().clone();
         let r = {
-            let _mine = lane.lock().unwrap_or_else(|e| e.into_inner());
+            // Waiting for a turn can be stopped too.
+            let mut said = false;
+            let _mine = loop {
+                match lane.try_lock() {
+                    Ok(g) => break Some(g),
+                    Err(std::sync::TryLockError::Poisoned(e)) => break Some(e.into_inner()),
+                    Err(_) if stop.load(Ordering::Relaxed) => break None,
+                    Err(_) => {}
+                }
+                if !std::mem::replace(&mut said, true) {
+                    tell(Progress { step: "Waiting for its turn".into(), ..Default::default() });
+                }
+                std::thread::sleep(std::time::Duration::from_millis(60));
+            };
             if stop.load(Ordering::Relaxed) {
                 Err(Error::Stopped)
             } else if src == "self" {
@@ -1076,6 +1098,44 @@ impl App {
 
     // ---- Android catalogs ----
 
+    /// An app's icon from one of the stores, as a data address. Kept on the disk, so it loads once.
+    fn picture(&self, url: &str) -> Result<String, Error> {
+        use base64::Engine as _;
+        use sha2::Digest as _;
+        let no = || Error::Failed("not an icon".into());
+        let known = ["https://dl.flathub.org/", "https://extensions.gnome.org/"];
+        let ours = known.iter().any(|h| url.starts_with(h))
+            || self
+                .repos()
+                .iter()
+                .any(|r| url.strip_prefix(r.url.trim_end_matches('/')).is_some_and(|x| x.starts_with('/')));
+        if !ours || url.contains("..") {
+            return Err(no());
+        }
+        let dir = self.cache.clone().unwrap_or_else(|| std::env::temp_dir().join("fluidstore")).join("icons");
+        std::fs::create_dir_all(&dir).map_err(|_| no())?;
+        let name: String = sha2::Sha256::digest(url).iter().map(|b| format!("{b:02x}")).collect();
+        let file = dir.join(name);
+        if !file.is_file() {
+            self.runner.download(url, &file, &mut |_| {}, &AtomicBool::new(false))?;
+        }
+        let b = std::fs::read(&file).map_err(|_| no())?;
+        let kind = match b.as_slice() {
+            [0x89, b'P', b'N', b'G', ..] => "png",
+            [0xff, 0xd8, 0xff, ..] => "jpeg",
+            [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
+            b if b.len() < 2 << 20 && String::from_utf8_lossy(&b[..b.len().min(600)]).contains("<svg") => {
+                "svg+xml"
+            }
+            _ => "",
+        };
+        if kind.is_empty() || b.len() > 2 << 20 {
+            let _ = std::fs::remove_file(&file);
+            return Err(no());
+        }
+        Ok(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
+    }
+
     fn repos(&self) -> Vec<fdroid::Repo> {
         fdroid::repos(&self.store.get("repos"))
     }
@@ -1254,7 +1314,7 @@ impl App {
                 note(Some(n));
                 return Ok(json!({ "version": app.version }));
             }
-            "remove" if self.phone.is_some() => self.phone()?.remove(crate::source::check_id(id)?)?,
+            "remove" if self.phone.is_some() => self.phone()?.remove(crate::source::check_id(id)?, stop)?,
             "remove" => {
                 android::remove(&*self.runner, id, tell, stop)?;
                 note(None);
@@ -1285,12 +1345,8 @@ impl App {
                     "The download doesn't match what the catalog says, so it was thrown away.".into(),
                 ));
             }
-            tell(Progress {
-                percent: Some(100),
-                step: "Android asks you to confirm".into(),
-                ..Default::default()
-            });
-            p.install(&file)
+            tell(Progress { percent: Some(100), step: ASKS.into(), ..Default::default() });
+            p.install(&file, stop)
         });
         let _ = std::fs::remove_file(&file);
         done.map(|_| ())
@@ -1311,7 +1367,7 @@ impl App {
             None => github::repo(id).ok_or_else(|| Error::BadId(id.into()))?,
         };
         if text(a, "action") == "remove" {
-            return p.remove(&self.package_name(src, id)?).map(|_| Value::Null);
+            return p.remove(&self.package_name(src, id)?, stop).map(|_| Value::Null);
         }
         let dir = self.cache.clone().unwrap_or_else(std::env::temp_dir);
         let slug: String = app.map_or_else(|| repo.to_lowercase().replace('/', "-"), |f| f.id.into());
@@ -1331,12 +1387,8 @@ impl App {
             tell,
             stop,
         )?;
-        tell(Progress {
-            percent: Some(100),
-            step: "Android asks you to confirm".into(),
-            ..Default::default()
-        });
-        let done = p.install(&file);
+        tell(Progress { percent: Some(100), step: ASKS.into(), ..Default::default() });
+        let done = p.install(&file, stop);
         let _ = std::fs::remove_file(&file);
         let pkg = done?;
         if src == "link" {
@@ -1827,7 +1879,7 @@ mod tests {
     }
 
     /// A phone that writes down what it is asked to do.
-    struct Pocket(Arc<Mutex<Vec<String>>>);
+    struct Pocket(Arc<Mutex<Vec<String>>>, bool);
     impl phone::Phone for Pocket {
         fn sdk(&self) -> u32 {
             34
@@ -1841,12 +1893,25 @@ mod tests {
                 ..Default::default()
             }])
         }
-        fn install(&self, f: &Path) -> Result<String, Error> {
+        fn allowed(&self) -> bool {
+            true
+        }
+        fn allow(&self) -> Result<bool, Error> {
+            Ok(true)
+        }
+        fn install(&self, f: &Path, stop: &AtomicBool) -> Result<String, Error> {
+            // Android doesn't answer until someone stops it.
+            while self.1 && !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            if self.1 {
+                return Err(Error::Stopped);
+            }
             assert_eq!(std::fs::read_to_string(f).unwrap(), "data");
             self.0.lock().unwrap().push("install".into());
             Ok("org.example.lantern".into())
         }
-        fn remove(&self, id: &str) -> Result<(), Error> {
+        fn remove(&self, id: &str, _: &AtomicBool) -> Result<(), Error> {
             self.0.lock().unwrap().push(format!("remove {id}"));
             Ok(())
         }
@@ -1867,7 +1932,7 @@ mod tests {
         let log = Arc::new(Mutex::new(vec![]));
         let a = app(vec![("https://api.github.com/repos/", Ok(rel)), ("https://x/", Ok("data"))])
             .0
-            .on(Box::new(Pocket(log.clone())));
+            .on(Box::new(Pocket(log.clone(), false)));
         let f = a.call("fluid", &json!({ "check": true })).unwrap();
         assert_eq!(
             (f[0]["installed"].as_bool(), f[0]["update"].as_bool(), f[1]["installed"].as_bool()),
@@ -1893,6 +1958,41 @@ mod tests {
                 "market://search?c=apps&q=a%20b%26c"
             ]
         );
+    }
+
+    #[test]
+    fn a_question_without_an_answer_can_be_stopped() {
+        let ok = "3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7"; // "data"
+        let rel: &'static str = format!(r#"{{"tag_name":"v2.0","assets":[{{"name":"Lantern.apk","browser_download_url":"https://x/a","size":4,"digest":"sha256:{ok}"}}]}}"#).leak();
+        let a = app(vec![("https://api.github.com/repos/", Ok(rel)), ("https://x/", Ok("data"))])
+            .0
+            .on(Box::new(Pocket(Default::default(), true)));
+        let job = |n: &str| json!({ "job": n, "source": "link", "action": "install", "id": format!("someone/{n}") });
+        std::thread::scope(|t| {
+            let first = t.spawn(|| a.job(&job("one"), &mut |_| {}));
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            let next = t.spawn(|| a.job(&job("two"), &mut |_| {}));
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            // The one that waits for its turn stops at once, and so does the one Android never answers.
+            for (n, j) in [("two", next), ("one", first)] {
+                a.call("stop", &json!({ "job": n })).unwrap();
+                assert!(matches!(j.join().unwrap(), Err(Error::Stopped)), "{n}");
+            }
+        });
+    }
+
+    #[test]
+    fn icons_only_come_from_the_stores() {
+        let dir = std::env::temp_dir().join(format!("fs-pic-{}", std::process::id()));
+        let mut a = app(vec![("https://f-droid.org/repo/", Ok("<svg xmlns='x'/>"))]).0;
+        a.cache = Some(dir.clone());
+        let get = |u: &str| a.call("picture", &json!({ "url": u }));
+        let v = get("https://f-droid.org/repo/a/icon.png").unwrap();
+        assert!(v.as_str().unwrap().starts_with("data:image/svg+xml;base64,"));
+        for bad in ["https://evil.example/x.png", "https://f-droid.org/repo/../x", "file:///etc/passwd"] {
+            assert!(get(bad).is_err(), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
