@@ -8,7 +8,7 @@ const until = async (what, f, s = 60) => { const end = Date.now() + s * 1000; fo
 /** Presses a button in one of Android's own windows. */
 const press = (words, s = 40) => until("Android's button " + words, () => { sh("shell", "uiautomator", "dump", "/sdcard/w.xml"); const m = sh("shell", "cat", "/sdcard/w.xml").match(new RegExp(`text="(?:${words})"[^>]*?bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, "i")); if (!m) return false; sh("shell", "input", "tap", String((+m[1] + +m[3]) / 2 | 0), String((+m[2] + +m[4]) / 2 | 0)); return true; }, s);
 try {
-  sh("install", "-r", apk); sh("shell", "appops", "set", ID, "REQUEST_INSTALL_PACKAGES", "allow"); sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1");
+  sh("install", "-r", apk); sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1");
   const [device] = await _android.devices(), view = await device.webView({ pkg: ID }), p = await view.page(), S = (f, a) => p.evaluate(f, a);
   p.on("pageerror", (e) => console.log("page error:", e.message));
   await until("the first run", () => S(() => FS.S.about.os === "android" && FS.S.first && FS.S.fluid)); await wait(2500); shot("1-welcome"); ok("it starts");
@@ -19,11 +19,21 @@ try {
   // A small app that hardly changes. Any small one will do if it is gone.
   const pick = id || await S(async () => { const r = await FS.call("search", { q: "flashlight", only: ["fdroid"] }); const c = r.results[0]; FS.card(c); return c.from[0].id; });
   const key = await S((x) => Object.values(FS.REG).find((c) => c.from.some((q) => q.id === x)).key, pick); console.log("installing", pick);
-  await S((k) => { FS.S.set.ask = false; FS.A.app(k); FS.A.get(k); }, key); await press("Install|Update"); await until("the app", () => has(pick)); ok("it installs an app"); await until("Open", () => S((k) => FS.own(FS.REG[k])?.opens, key)); await wait(800); shot("7-app");
+  await S((k) => { FS.S.set.ask = false; FS.A.app(k); FS.A.get(k); }, key); 
+  // The way a person does it: the question, Android's switch, and back. The install then goes on by itself.
+  const appop = () => sh("shell", "appops", "get", ID, "REQUEST_INSTALL_PACKAGES").trim().replace(/\s+/g, " "), jobs = () => S(() => Object.keys(FS.S.jobs).length);
+  await until("the question about the switch", () => S(() => !!document.querySelector('[data-a="permitgo"]'))); await wait(700); shot("7-question"); ok("it asks for the switch first");
+  await S(() => { FS.A.permitgo(); }); await press("Allow from this source"); await wait(900); shot("7-switch"); console.log("switch:", appop());
+  // Some versions of Android close the app when the switch changes. Then the page is a new one.
+  if (!sh("shell", "pidof", ID).trim()) throw new Error("Android closed FluidStore when the switch changed");
+  sh("shell", "input", "keyevent", "BACK"); console.log("Android says:", await S(() => FS.call("may_install")));
+  await until("Android's question", () => /text="(Install|Update)"/i.test((sh("shell", "uiautomator", "dump", "/sdcard/w.xml"), sh("shell", "cat", "/sdcard/w.xml")))); ok("it goes on by itself after the switch"); shot("7-android-asks");
+  await S(() => { FS.A.stop(Object.keys(FS.S.jobs)[0]); }); await until("cancel", async () => !(await jobs()), 10); ok("cancel works while Android asks"); sh("shell", "input", "keyevent", "BACK"); await wait(1500); if (has(pick)) throw new Error("It was installed after cancel");
+  await S((k) => { FS.A.root("apps"); FS.A.app(k); FS.A.get(k); }, key); await press("Install|Update"); await until("the app", () => has(pick)); ok("it installs an app, without asking for the switch again"); await until("Open", () => S((k) => FS.own(FS.REG[k])?.opens, key)); await wait(800); shot("7-app");
   await S((k) => FS.A.open(FS.keyOf(FS.own(FS.REG[k]))), key); await until("the opened app", () => sh("shell", "dumpsys", "activity", "activities").includes(pick + "/")); await wait(1500); shot("8-opened"); ok("it opens it"); sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1500);
   await S((k) => { FS.A.remove(FS.keyOf(FS.own(FS.REG[k]))); }, key); await press("OK|Uninstall"); await until("it to go", () => !has(pick)); ok("it removes it");
   await S(() => FS.A.root("installed")); await wait(2500); shot("9-installed"); await S(() => FS.A.gosec("look")); await wait(1000); shot("10-colors"); await S(() => FS.A.theme("paper")); await wait(1200); shot("11-paper");
   sh("shell", "input", "keyevent", "BACK"); await wait(600); sh("shell", "input", "keyevent", "BACK"); await wait(800); ok("back goes back: " + await S(() => FS.S.stack[FS.S.stack.length - 1].v));
   await S(() => FS.A.root("fluid")); await until("the Fluid apps", () => S(() => FS.S.fluid?.filter((x) => x.can).length > 5)); await wait(800); shot("12-fluid"); ok("the Fluid apps have files for phones: " + await S(() => FS.S.fluid.filter((x) => x.can).length));
-  fs.writeFileSync("test-results/log.txt", await S(() => FS.call("log"))); process.exit(0);
+  const mine = await S(() => FS.S.inst.filter((x) => x.what === "app").length); ok("it lists apps: " + mine); fs.writeFileSync("test-results/log.txt", await S(() => FS.call("log"))); process.exit(0);
 } catch (e) { console.log("FAIL", e.message); fs.writeFileSync("test-results/logcat.txt", sh("logcat", "-d", "-t", "4000")); process.exit(1); }
