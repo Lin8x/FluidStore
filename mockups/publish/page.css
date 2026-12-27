@@ -47,3 +47,4 @@ ol.do{padding-left:20px;margin:0;display:grid;gap:11px}
 @container app (max-width:599px){.nxt{grid-template-columns:auto 1fr}.nxt .btn{grid-column:1/-1}.gd h1{font-size:24px}}
 /* Setup rows: a plain checkmark when done, an empty ring when not */
 .dn{width:24px;height:24px;display:grid;place-items:center;color:var(--good)}.dn svg{width:22px;height:22px;stroke-width:3}.dn.o::before{content:"";width:16px;height:16px;border-radius:50%;border:2px solid var(--mut)}.dn.b{color:var(--bad)}.dn.b svg{stroke-width:2}
+.slist+.slg,.slg{font-size:13px;font-weight:700;color:var(--mut);margin:14px 6px 6px}.slg:first-child{margin-top:0}.gd h2.pg{font-size:15px;color:var(--mut);margin:20px 2px 0}
