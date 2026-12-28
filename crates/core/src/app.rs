@@ -636,6 +636,14 @@ impl App {
     /// The Fluid apps with what is installed, what is new, and the file that fits this device.
     fn fluid(&self, check: bool) -> Value {
         let menu = Menu::read(&self.dirs);
+        // Apps from an older FluidStore, and updated ones, get the icon they come with.
+        if check && cfg!(target_os = "linux") {
+            std::thread::scope(|t| {
+                for e in menu.entries.iter().filter(|e| !e.repo.is_empty()) {
+                    t.spawn(|| github::own_look(&e.path));
+                }
+            });
+        }
         let latest: Vec<Option<Result<github::Release, Error>>> = if !check {
             fluid::APPS.iter().map(|_| None).collect()
         } else {

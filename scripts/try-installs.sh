@@ -43,5 +43,7 @@ fi
 "$F" fluid --json | tr -d '\n ' | see '"id":"fluidfiles"[^}]*}[^}]*'; ok "fluid: install a signed release"
 truncate -s 100 "$f"; sed -i 's/^X-AppImage-Version=.*/X-AppImage-Version=0.0.1/' "$XDG_DATA_HOME/applications/fluidstore-fluidfiles.desktop"
 "$F" update fluid fluidfiles --yes 2>/dev/null; [ "$(stat -c %s "$f")" -gt 1000000 ]; ! grep 'Version=0.0.1' "$XDG_DATA_HOME/applications/fluidstore-fluidfiles.desktop"; ok "fluid: update it"
-"$F" remove fluid fluidfiles --yes 2>/dev/null; [ ! -e "$f" ]; ok "fluid: remove it"
+e="$XDG_DATA_HOME/applications/fluidstore-fluidfiles.desktop"; i=$(sed -n 's/^Icon=//p' "$e"); d=$(mktemp -d); (cd "$d"; "$f" --appimage-extract '*.png' >/dev/null); cmp "$i" "$d"/squashfs-root/*.png; grep -q '^StartupWMClass=fluidtransfer$' "$e"; ok "fluid: it has exactly the icon it comes with"
+sed -i 's/^Icon=.*/Icon=old/; /^X-FluidStore-Look/d' "$e"; "$F" fluid --json >/dev/null; [ "$(sed -n 's/^Icon=//p' "$e")" = "$i" ]; ok "fluid: an older install gets it too"
+"$F" remove fluid fluidfiles --yes 2>/dev/null; [ ! -e "$f" ]; [ ! -e "$i" ]; ok "fluid: remove it"
 echo "All real installs worked."

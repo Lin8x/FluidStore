@@ -259,6 +259,9 @@ pub fn install(r: &dyn Runner, a: &Install, tell: Tell, stop: &AtomicBool) -> Re
     } else {
         note_version(&to, &rel.version);
     }
+    if let Some(p) = a.replace.is_none().then(|| entry_path(a.id)).flatten() {
+        own_look(&p);
+    }
     Ok(rel.version)
 }
 
@@ -332,6 +335,130 @@ fn write_entry(a: &Install, file: &Path, version: &str) -> std::io::Result<()> {
     )
 }
 
+/// Runs an AppImage's own unpacker for the files that match. The app itself doesn't start.
+fn unpack(file: &Path, what: &str, to: &Path) {
+    use std::process::{Command, Stdio};
+    let run = Command::new(file)
+        .args(["--appimage-extract", what])
+        .current_dir(to)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut c) = run else { return };
+    for _ in 0..400 {
+        if !matches!(c.try_wait(), Ok(None)) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let _ = c.kill();
+    let _ = c.wait();
+}
+
+/// How big a PNG is, when it is one.
+fn png_width(b: &[u8]) -> Option<u32> {
+    (b.starts_with(b"\x89PNG\r\n\x1a\n") && b.len() > 24)
+        .then(|| u32::from_be_bytes([b[16], b[17], b[18], b[19]]))
+}
+
+/// The sharpest icon among unpacked files: a drawing, or else the biggest picture. Links that lead out of the
+/// folder don't count.
+fn sharpest(root: &Path, name: &str) -> Option<(&'static str, Vec<u8>)> {
+    let top = root.canonicalize().ok()?;
+    let mut all =
+        vec![root.join(format!("{name}.svg")), root.join(format!("{name}.png")), root.join(".DirIcon")];
+    for d in std::fs::read_dir(root.join("usr/share/icons/hicolor")).into_iter().flatten().flatten() {
+        all.extend(["svg", "png"].map(|e| d.path().join("apps").join(format!("{name}.{e}"))));
+    }
+    let read = |p: PathBuf| {
+        let p = p.canonicalize().ok().filter(|p| p.starts_with(&top))?;
+        let small = p.metadata().is_ok_and(|m| m.is_file() && m.len() < 4 << 20);
+        let b = small.then(|| std::fs::read(&p).ok()).flatten()?;
+        let drawing = String::from_utf8_lossy(&b[..b.len().min(2000)]).contains("<svg");
+        let size = if drawing { u32::MAX } else { png_width(&b)? };
+        Some((size, if drawing { "svg" } else { "png" }, b))
+    };
+    all.into_iter().filter_map(read).max_by_key(|x| x.0).map(|(_, e, b)| (e, b))
+}
+
+/// Gives an entry FluidStore wrote the icon that is inside the app, exactly as the app brings it, and the name
+/// of the app's window, so the taskbar shows the same icon. Does it once for each version.
+pub fn own_look(entry: &Path) {
+    let Ok(t) = std::fs::read_to_string(entry) else { return };
+    let line = |t: &str, k: &str| {
+        let main =
+            t.lines().skip_while(|l| *l != "[Desktop Entry]").skip(1).take_while(|l| !l.starts_with('['));
+        main.filter_map(|l| l.strip_prefix(k)?.strip_prefix('=')).next().map(|v| v.trim().to_string())
+    };
+    let Some(e) = desktop::read(&t).filter(|e| !e.repo.is_empty()) else { return };
+    let (Some(file), Some(id)) = (appimage(&e), entry.file_stem().map(|s| s.to_string_lossy().to_string()))
+    else {
+        return;
+    };
+    if line(&t, "X-FluidStore-Look").is_some_and(|v| v == e.version) {
+        return;
+    }
+    // Only this kind of AppImage can be unpacked without starting it.
+    let mut head = [0; 11];
+    let ok = std::fs::File::open(&file).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head));
+    if ok.is_err() || &head[8..] != b"AI\x02" {
+        return;
+    }
+    let near = file.parent().unwrap_or(&file).join(".icons");
+    let tmp = near.join(format!("{id}-{}", std::process::id()));
+    if std::fs::create_dir_all(&tmp).is_err() {
+        return;
+    }
+    let root = tmp.join("squashfs-root");
+    // What lies at the top is often only a link into these folders.
+    for what in ["*.desktop", "usr/share/applications", "usr/share/icons/hicolor", ".DirIcon"] {
+        unpack(&file, what, &tmp);
+    }
+    let inside = std::fs::read_dir(&root).into_iter().flatten().flatten().map(|f| f.path());
+    let inside = inside
+        .filter(|p| p.extension().is_some_and(|x| x == "desktop"))
+        .find_map(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let name = line(&inside, "Icon").unwrap_or_default();
+    let plain = |s: &str| {
+        !s.is_empty() && s.len() < 200 && s.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c))
+    };
+    if plain(&name) {
+        unpack(&file, &format!("{name}.*"), &tmp);
+    }
+    let mut icon = None;
+    if let Some((end, b)) = sharpest(&root, if plain(&name) { &name } else { "-" }) {
+        let to = near.join(format!("{id}.{end}"));
+        if std::fs::write(to.with_extension("part"), b)
+            .and_then(|_| std::fs::rename(to.with_extension("part"), &to))
+            .is_ok()
+        {
+            icon = Some(to);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+    let class = line(&inside, "StartupWMClass").filter(|c| plain(c));
+    let mut new: Vec<String> = t
+        .lines()
+        .filter(|l| {
+            !l.starts_with("X-FluidStore-Look=") && !(class.is_some() && l.starts_with("StartupWMClass="))
+        })
+        .map(|l| match &icon {
+            Some(i) if l.starts_with("Icon=") => format!("Icon={}", i.display()),
+            _ => l.into(),
+        })
+        .collect();
+    new.extend(class.map(|c| format!("StartupWMClass={c}")));
+    new.push(format!("X-FluidStore-Look={}", e.version));
+    if save(entry, &(new.join("\n") + "\n")).is_ok() && icon.is_some() {
+        // The drawing from before isn't used any more.
+        let old =
+            desktop::data_home().map(|d| d.join("icons/hicolor/scalable/apps").join(format!("{id}.svg")));
+        let _ = old.map(std::fs::remove_file);
+    }
+}
+
 /// Keeps the version right in entries FluidStore wrote. Other people's entries are left alone.
 fn note_version(file: &Path, version: &str) {
     let Some(dir) = desktop::data_home().map(|d| d.join("applications")) else { return };
@@ -372,6 +499,11 @@ pub fn remove(r: &dyn Runner, e: &desktop::Entry) -> Result<(), Error> {
             std::fs::remove_file(p).map_err(|x| Error::Failed(x.to_string()))?;
         }
     }
+    // Its icon goes too, when FluidStore put it there.
+    let icon = Path::new(&e.icon);
+    if !e.repo.is_empty() && icon.parent() == Some(&file.parent().unwrap_or(&file).join(".icons")) {
+        let _ = std::fs::remove_file(icon);
+    }
     Ok(())
 }
 
@@ -404,6 +536,42 @@ mod tests {
         assert_eq!(r.files[0].url, "https://github.com/a/b/releases/download/v1.2/x.AppImage");
         assert_eq!(r.files[0].sha256, h);
         assert!(read_page("<html>", "a/b", "v1").is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_app_keeps_the_icon_it_comes_with() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("fluidstore-look-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("in/usr/share/icons/hicolor/256x256/apps")).unwrap();
+        let png =
+            |w: u8| [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0".as_slice(), &[w, 0, 0, 0, w, 9, 9, 9]].concat();
+        std::fs::write(d.join("in/lantern.png"), png(64)).unwrap();
+        std::fs::write(d.join("in/usr/share/icons/hicolor/256x256/apps/lantern.png"), png(200)).unwrap();
+        std::fs::write(
+            d.join("in/a.desktop"),
+            "[Desktop Entry]\nIcon=lantern\nStartupWMClass=lantern-app\n[Desktop Action x]\nIcon=no\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", d.join("in/.DirIcon")).unwrap();
+        assert_eq!(sharpest(&d.join("in"), "lantern").unwrap(), ("png", png(200)));
+        std::fs::write(d.join("in/lantern.svg"), "<svg/>").unwrap();
+        assert_eq!(sharpest(&d.join("in"), "lantern").unwrap().0, "svg");
+        assert!(sharpest(&d.join("in"), "other").is_none(), "a link out of the folder is no icon");
+        // Something that isn't an AppImage of the right kind is never started.
+        let (app, entry) = (d.join("x.AppImage"), d.join("fluidstore-x.desktop"));
+        std::fs::write(&app, format!("#!/bin/sh\ntouch {}/started\n", d.display())).unwrap();
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(
+            &entry,
+            format!("[Desktop Entry]\nName=X\nExec={}\nIcon=old\nX-FluidStore-Repo=a/b\n", app.display()),
+        )
+        .unwrap();
+        own_look(&entry);
+        assert!(
+            !d.join("started").exists() && std::fs::read_to_string(&entry).unwrap().contains("Icon=old\n")
+        );
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[cfg(unix)]

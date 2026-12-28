@@ -60,7 +60,9 @@ const FS = (() => {
   const updOf = (p) => p && S.upd?.find((u) => keyOf(u) === keyOf(p));
 
   function setInstalled(list) { S.inst = list; S.instMap = Object.fromEntries(list.map((p) => [keyOf(p), p])); S.byName = {}; S.byId = Object.fromEntries(list.filter((p) => droid(p.source)).map((p) => [p.id, p])); for (const p of list) if (["app", "game"].includes(p.type)) S.byName[plain(p.name)] ||= p; }
-  const fluidPkg = (x) => ({ ...x.app, icon: "fluid/" + x.app.id + (x.app.id === "fluidmessages" ? ".png" : ".svg"), can: x.can });
+  /** These bring a picture instead of a drawing. Both are the icons the apps come with. */
+  const PNG = ["fluidbudgeting", "fluidgallery", "fluidmessages", "fluidmusic", "fluidnettest", "openpacketlab"];
+  const fluidPkg = (x) => ({ ...x.app, icon: `fluid/${x.app.id}.${PNG.includes(x.app.id) ? "png" : "svg"}`, can: x.can });
 
   // ---- loading ----
   let asked = 0;
@@ -99,7 +101,7 @@ const FS = (() => {
   function icon(c, s) {
     const z = s ? ` style="--s:${s}px"` : "", i = c.icon || "";
     if (/^https:\/\/images\.pling\.com\//.test(i)) return `<span class="ic pic"${z}><img src="${esc(i)}" alt="" loading="lazy" data-fall="${esc(c.key || "")}"></span>`;
-    if (i.startsWith("fluid/") || i.startsWith("sites/")) return `<span class="ic img"${z}><img src="${esc(i)}" alt=""></span>`;
+    if (i.startsWith("fluid/") || i.startsWith("sites/")) return `<span class="ic img${i.startsWith("fluid/") ? " own" : ""}"${z}><img src="${esc(i)}" alt=""></span>`;
     if ((i.startsWith("/") || i.startsWith("phone:") || i.startsWith("https://") && (HOSTS.test(i) || (S.droid?.repos || []).some((x) => i.startsWith(x.url)))) && local[i] !== "") return `<span class="ic shp"${z}><img ${local[i] ? `src="${local[i]}"` : `data-p="${esc(i)}"`} alt="" data-fall="${esc(c.key || "")}"></span>`;
     if (i.startsWith("web:")) return `<span class="ic letter"${s ? ` style="--s:${s}px;` : ' style="'}--c1:color-mix(in srgb,#${i.slice(4)} 82%,#fff);--c2:#${i.slice(4)}"><b>${esc([...c.name][0].toUpperCase())}</b></span>`;
     const h = [...(c.name || "x")].reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 7), k = Object.values(C)[h % 11], t = TYPES[c.type] || TYPES.app, [a, b, f] = c.type === "cli" ? ["#333c50", "#12161f", k[0]] : c.type === "package" ? ["#ffffff", "#dde3ec", "#8a5a2c"] : [k[0], k[1], "#fff"];

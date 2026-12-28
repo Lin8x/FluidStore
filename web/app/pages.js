@@ -194,7 +194,7 @@
 
   // ---- the first run ----
   const bag = (s) => `<span class="ic img" style="--s:${s}px">${StoreIcons.svg("bag", { variant: S.set.icon })}</span>`;
-  const FLY = ["sites/www-youtube-com.png", "fluid/fluidmusic.svg", "sites/open-spotify-com.png", "fluid/fluidfiles.svg", "sites/discord-com-app.png", "fluid/fluidcamera.svg", "sites/www-figma-com.png", "fluid/fluidgallery.svg", "sites/github-com.png", "sites/www-instagram-com.png", "fluid/fluidnettest.svg", "sites/www-netflix-com.png"];
+  const FLY = ["sites/www-youtube-com.png", "fluid/fluidmusic.png", "sites/open-spotify-com.png", "fluid/fluidfiles.svg", "sites/discord-com-app.png", "fluid/fluidcamera.svg", "sites/www-figma-com.png", "fluid/fluidgallery.png", "sites/github-com.png", "sites/www-instagram-com.png", "fluid/fluidnettest.svg", "sites/www-netflix-com.png"];
   const say = (t) => t.split(" ").map((w, i) => `<span class="wd" style="--i:${i}">${esc(w)}</span>`).join(" ");
   P.wizard = () => {
     const ph = FS.phone(), on = S.sources.filter((s) => s.ready).map((s) => s.id).concat(S.about.desktop || []), fl = fluidCards();
