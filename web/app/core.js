@@ -72,7 +72,9 @@ const FS = (() => {
   }
   async function loadUpdates() { const r = await call("updates", { only: active() }).catch(() => null); if (r) { S.upd = r.packages.concat((S.fluid || []).filter((x) => x.update).map(fluidPkg)); S.updProblems = r.problems; } }
   async function loadFluid(check = true) {
-    const l = await call("fluid", { check }).catch(() => null); if (!l) return;
+    let l = await call("fluid", { check }).catch(() => null); if (!l) return;
+    // The quick look only sees what is installed. What is known about the newest versions stays.
+    if (!check) l = l.map((x) => { const o = S.fluid?.find((y) => y.app.id === x.app.id); if (!o?.known) return x; const version = x.installed ? x.app.version || o.app.version : ""; return { ...o, installed: x.installed, update: x.installed && o.update && version === o.app.version, app: { ...o.app, held: x.app.held, version } }; });
     if (!check || l.some((x) => !x.problem)) S.fluid = l; else { S.fluid ||= l; S.fluidWhy = l[0].problem; return; }
     S.fluidWhy = ""; if (S.inst) setInstalled(S.inst.filter((p) => p.source !== "fluid").concat(l.filter((x) => x.installed).map(fluidPkg)));
     if (S.upd) S.upd = S.upd.filter((p) => p.source !== "fluid").concat(l.filter((x) => x.update).map(fluidPkg));
