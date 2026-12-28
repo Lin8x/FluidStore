@@ -51,6 +51,8 @@
   /** An installed Android app from a place FluidStore can't get updates from, such as Google Play. */
   const foreign = (c) => c.type !== "package" && own(c)?.source === "android";
   const OTHER = ["Not managed here", "lock", "ink"], kind = (k) => k === "other" ? OTHER : TYPES[k];
+  /** The parts of the system come last: nobody looks for those first. */
+  const KINDSOF = (inst) => { const l = Object.keys(TYPES); if (inst) l.splice(l.indexOf("package"), 0, "other"); return l; };
   const inKind = (c, k) => k === "other" ? foreign(c) : c.type === k && !(LP?.inst && foreign(c));
   const otherNote = () => `<p class="mut sm" style="margin:4px 2px 12px">FluidStore can't manage these. They get their updates from Google Play or wherever they came from. You can still open or remove them here.</p>`;
   /** What the filters on this page let through. */
@@ -210,7 +212,7 @@
   function listPage(o) {
     LP = o; const f = S.f, srcs = [...new Set(o.base.map((c) => c.from[0].source))].map((x) => [x, src(x).name, o.base.filter((c) => c.from[0].source === x).length]);
     if (!o.base.length) return `<div class="page">${head(o.t)}${empty("package", "teal", "Nothing here yet", o.inst ? "Turn on a source to see what it installed." : "Try again in a moment.", `<button class="btn pri" ${act("go", o.inst ? "sources" : "apps")}>${o.inst ? "Open Sources" : "Browse apps"}</button>`)}</div>`;
-    const kinds = o.inst ? [...Object.keys(TYPES), "other"] : Object.keys(TYPES), ty = kinds.filter((k) => o.base.some((c) => inKind(c, k)));
+    const ty = KINDSOF(o.inst).filter((k) => o.base.some((c) => inKind(c, k)));
     return `<div class="page">${head(o.t, `<span id="lcount"></span>`, o.pick ? `<button class="btn" ${act("selmode")}>${S.sel ? "Done" : "Select"}</button>` : "")}${o.inst && S.problems.length ? S.problems.map((p) => `<div class="note w">${g("triangle-alert")}<div><b>${esc(p.name)} didn't answer</b><div class="sm">${esc(p.why)}</div></div></div>`).join("") : ""}
       ${fbar("Search " + o.t.toLowerCase(), menu("src", "Any source", srcs), menu("st", "Any status", o.inst ? [["upd", "Update ready"], ["held", "Held back"]] : FST), o.inst ? "" : menu("lic", "Any license", FLIC), o.inst ? "" : sortMenu("Popular first"))}${types_(ty, f.ty || "", (k) => k ? o.base.filter((c) => inKind(c, k)).length : o.base.length, "lty")}${f.ty === "other" ? otherNote() : ""}
       ${S.sel ? `<div class="note g">${g("square-check")}<div><b>${S.sel.length} selected</b><div class="sm"><button class="link" ${act("selall")}>Select all that match</button></div></div><span class="row2"><button class="btn" ${act("bulk", "upd")}${S.sel.length ? "" : " disabled"}>Update</button><button class="btn dan" ${act("sheet", "bulkrm")}${S.sel.length ? "" : " disabled"}>Remove</button></span></div>` : ""}<div id="lbody"></div></div>`;
@@ -219,7 +221,7 @@
     const b = $("#lbody", app); io?.disconnect(); if (!b || !LP) return; const o = LP, f = S.f, l = data(o); let shown = 0;
     $("#lcount", app).textContent = l.length === o.base.length ? num(l.length) + (o.more ? "+" : "") + " in all" : `Showing ${num(l.length)} of ${num(o.base.length)}`;
     if (!l.length) { b.innerHTML = empty("search", "ink", "No matches", "Try fewer filters or another word.", `<button class="btn" ${act("clearf")}>Clear filters</button>`); return; }
-    const r = (c) => row(c, { pick: o.pick, go: o.inst ? "manage" : "app", sub: o.inst ? `${esc(foreign(c) ? own(c).origin || "From somewhere else" : src(c.from[0].source).name)} · <span class="num">${esc((own(c)?.version || c.from[0].version || "").slice(0, 30))}</span>${own(c)?.held ? " · Held back" : ""}` : null, note: !o.inst }), ts = [...Object.keys(TYPES), ...(o.inst ? ["other"] : [])].filter((k) => l.some((c) => inKind(c, k)));
+    const r = (c) => row(c, { pick: o.pick, go: o.inst ? "manage" : "app", sub: o.inst ? `${esc(foreign(c) ? own(c).origin || "From somewhere else" : src(c.from[0].source).name)} · <span class="num">${esc((own(c)?.version || c.from[0].version || "").slice(0, 30))}</span>${own(c)?.held ? " · Held back" : ""}` : null, note: !o.inst }), ts = KINDSOF(o.inst).filter((k) => l.some((c) => inKind(c, k)));
     if (o.inst && ts.length > 1 && !f.ty && !f.lq && !f.src && !f.st && !S.sel) { b.innerHTML = ts.map((k) => { const x = l.filter((c) => inKind(c, k)), [t, gl, co] = kind(k); return `<section class="tsec"><div class="tsh">${tile(gl, co, 26)}<h2>${t}</h2><span class="mut num">${num(x.length)}</span>${x.length > 12 ? `<button class="link" ${act("lty", k)}>Show all${g("chevron-right")}</button>` : ""}</div>${k === "other" ? otherNote() : ""}<div class="grid">${x.slice(0, 12).map(r).join("")}</div></section>`; }).join(""); lazy(); return; }
     b.innerHTML = `<div class="grid"></div><div id="sent" style="height:1px"></div>`;
     const add = () => { b.firstChild.insertAdjacentHTML("beforeend", l.slice(shown, shown + 48).map(r).join("")); shown += 48; lazy(); }; add();
