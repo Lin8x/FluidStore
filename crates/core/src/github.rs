@@ -388,7 +388,6 @@ pub fn appimage(e: &desktop::Entry) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn the_newest_version_comes_from_a_page_that_is_not_counted() {
         let t = |u: &str| tagged(u).map(|(h, t)| format!("{h} {t}"));
@@ -407,6 +406,7 @@ mod tests {
         assert!(read_page("<html>", "a/b", "v1").is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn says_which_folder_is_closed() {
         use std::os::unix::fs::PermissionsExt;
