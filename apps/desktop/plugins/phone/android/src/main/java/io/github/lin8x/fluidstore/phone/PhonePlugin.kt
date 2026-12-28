@@ -12,6 +12,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -24,6 +25,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -46,6 +49,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 @InvokeArg class PathArgs { lateinit var path: String }
 @InvokeArg class IdArgs { lateinit var id: String }
@@ -63,46 +67,49 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
 
     // ---- the window ----
 
-    private var page: WebView? = null
     private var at: Activity? = null
     private var colors: BarsArgs? = null
 
     override fun load(webView: WebView) {
-        // A new window can come with a new page. Answers must still arrive then, so they belong to the whole app.
-        if (page == null) ContextCompat.registerReceiver(activity.applicationContext, results, IntentFilter(DONE), ContextCompat.RECEIVER_NOT_EXPORTED)
-        if (page !== webView) at = null
-        page = webView
+        // Answers must still arrive when the window is made again, so this belongs to the whole app.
+        ContextCompat.registerReceiver(activity.applicationContext, results, IntentFilter(DONE), ContextCompat.RECEIVER_NOT_EXPORTED)
         attach(activity)
     }
 
-    /**
-     * Android makes the window again when the font size, the language or the kind of navigation changes.
-     * The new one knows nothing of what was set up on the old one.
-     */
+    /** The page on screen. A new window comes with a new page, and Tauri only tells about the first one. */
+    private fun page(v: View?): WebView? = when (v) {
+        is WebView -> v
+        is ViewGroup -> (v.childCount - 1 downTo 0).firstNotNullOfOrNull { page(v.getChildAt(it)) }
+        else -> null
+    }
+
+    /** Android can make the window again, for example for another kind of navigation. The new one starts from nothing. */
     private fun attach(a: Activity) {
         activity = a
         if (at === a) return
         at = a
         // Keep the page clear of the status bar, the navigation bar, cutouts and the keyboard.
-        page?.let { w ->
-            ViewCompat.setOnApplyWindowInsetsListener(w) { v, all ->
-                val i = all.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-                (v.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let {
-                    it.setMargins(i.left, i.top, i.right, i.bottom)
-                    v.layoutParams = it
-                }
-                WindowInsetsCompat.CONSUMED
-            }
-            ViewCompat.requestApplyInsets(w)
+        val room = a.findViewById<View>(android.R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(room) { v, all ->
+            val i = all.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            WindowInsetsCompat.CONSUMED
         }
+        ViewCompat.requestApplyInsets(room)
         colors?.let { paint(it) }
         // Back goes back inside FluidStore first, and leaves it on the first page. FS is a const, so it is not on window.
         (a as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val w = page ?: return
-                w.evaluateJavascript("FS.phoneBack()") { if (it != "true") a.moveTaskToBack(true) }
+                val w = page(room)
+                if (w == null) a.moveTaskToBack(true)
+                else w.evaluateJavascript("FS.phoneBack()") { if (it != "true") a.moveTaskToBack(true) }
             }
         })
+    }
+
+    /** Another font size changes the text right away, and the person stays where they were. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        page(activity.findViewById(android.R.id.content))?.settings?.textZoom = (newConfig.fontScale * 100).roundToInt()
     }
 
     private fun paint(a: BarsArgs) {

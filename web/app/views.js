@@ -8,6 +8,11 @@
   const jobOf = (c) => Object.values(S.jobs).find((j) => c.from.some((p) => covers(j, p)));
   /** Once an administrator's change runs, stopping it halfway could break the system. */
   const canStop = (j) => !(j.with || [j.source]).some((s) => src(s).admin) && !["setup", "play"].includes(j.action);
+  /** Nothing of it has happened yet. */
+  const waits = (j) => !j.begun;
+  const updating = () => Object.values(S.jobs).filter((j) => ["update", "update-all"].includes(j.action));
+  /** While updates run, their button turns into the one that cancels them. */
+  const cancelAll = () => { const l = updating(); return l.length ? `<button class="btn" ${act("stopall")}${l.some((j) => !j.stopping && (waits(j) || canStop(j))) ? "" : " disabled"}>${l.every((j) => j.stopping) ? `<span class="spinner"></span>Canceling` : l.length > 1 || l[0].all || l[0].ids ? "Cancel all" : "Cancel"}</button>` : ""; };
   /** Web apps are on, but nothing here can open them yet. */
   const needBrowser = () => !S.about.browser && !FS.phone() && !S.set.off.includes("web");
   FS.needBrowser = needBrowser;
@@ -116,7 +121,7 @@
     fluid() {
       const l0 = fluidCards(), l = l0.filter((x) => pass(x.c) && (S.f.st !== "upd" || x.x.update)); if (!l0.length) return `<div class="page">${head("Fluid apps")}${skel(9)}</div>`;
       const inn = l.filter((f) => f.x.installed), out = l.filter((f) => !f.x.installed && f.x.can), up = inn.filter((f) => f.x.update), rest = l.filter((f) => !f.x.installed && !f.x.can), no = rest.filter((f) => f.x.known !== false), open = rest.filter((f) => f.x.known === false), failed = S.fluidWhy || open.some((f) => f.x.problem);
-      return `<div class="page">${head("Fluid apps", inn.length ? `${inn.length} installed, ${up.length ? up.length + " to update" : "all current"}` : "None on this computer yet", (up.length ? `<button class="btn pri" ${act("updsome", up.map((f) => f.c.key).join("|"))}>Update ${up.length}</button>` : "") + (out.length > 1 ? `<button class="btn" ${act("getall", out.map((f) => f.c.key).join("|"))}>Get the other ${out.length}</button>` : ""))}
+      return `<div class="page">${head("Fluid apps", inn.length ? `${inn.length} installed, ${up.length ? up.length + " to update" : "all current"}` : "None on this computer yet", (cancelAll() || (up.length ? `<button class="btn pri" ${act("updsome", up.map((f) => f.c.key).join("|"))}>Update ${up.length}</button>` : "")) + (out.length > 1 ? `<button class="btn" ${act("getall", out.map((f) => f.c.key).join("|"))}>Get the other ${out.length}</button>` : ""))}
         ${S.fluidWhy ? `<div class="note w">${g("wifi-off")}<div><b>Couldn't check for new versions</b><div class="sm">${esc(S.fluidWhy)}</div></div><button class="btn" ${act("refluid")}>Try again</button></div>` : ""}
         ${fbar("Filter Fluid apps", menu("st", "Installed or not", [...FST, ["upd", "Update ready"]]))}${l.length ? "" : nothing()}${launcher(inn.map((f) => S.instMap[f.c.key] || f.c.from[0]))}${inn.length ? `<p class="mut sm" style="margin-top:12px">Click to open. Right-click for more.</p>` : ""}
         ${up.length ? `<section class="sec">${sech("Updates")}<div class="grid">${up.map((f) => row(f.c, { sub: `${f.x.app.version ? esc(f.x.app.version) + " to " : "New: "}${esc(f.x.app.new_version)}`, note: false })).join("")}</div></section>` : ""}
@@ -273,5 +278,5 @@
     const o = fid && document.getElementById(fid); if (o) { o.focus({ preventScroll: true }); if (pos != null) try { o.setSelectionRange(pos, pos); } catch { /* not a text field */ } } else if (fa?.[0] && (!S.sheet || was === S.sheet)) [...app.querySelectorAll(`[data-a="${fa[0]}"]`)].find((z) => z.dataset.v === fa[1])?.focus({ preventScroll: true });
   }
   FS.quiet = (s) => ["flatpak", "fluid", "link", "kde", "gnome", "brew", "npm", "pipx", "winget", "scoop"].includes(s) || (FS.phone() && droid(s) && s !== "android");
-  Object.assign(FS, { V, P, get, jobOf, render, nav, pal, setList, lazy, data, page: () => LP, updCount, TITLES, ui: { act, row, gw, li, sw, sech, head, back, empty, skel, menu, fbar, pass, hit, sorted, sortMenu, filtered, grid, groups, nothing, launcher, fluidCards, how, fam, srcSummary, offers, term, jobCard, doing, canStop, srcOpts, FST, FLIC, notes, feeds: (only) => (S.feed || []).filter((x) => !only || x.id === only).map((x) => `<section class="sec">${sech(esc(x.id.startsWith("remote:") ? "From " + x.title : x.title), "See all", x.id === "droid" ? act("sheet", "repos") : x.id === "addons" ? act("root", "addons") : act("remoteapps", x.id.slice(7)))}${grid(x.apps.filter(keep))}</section>`).join("") } });
+  Object.assign(FS, { V, P, get, jobOf, render, nav, pal, setList, lazy, data, page: () => LP, updCount, TITLES, ui: { waits, updating, cancelAll, act, row, gw, li, sw, sech, head, back, empty, skel, menu, fbar, pass, hit, sorted, sortMenu, filtered, grid, groups, nothing, launcher, fluidCards, how, fam, srcSummary, offers, term, jobCard, doing, canStop, srcOpts, FST, FLIC, notes, feeds: (only) => (S.feed || []).filter((x) => !only || x.id === only).map((x) => `<section class="sec">${sech(esc(x.id.startsWith("remote:") ? "From " + x.title : x.title), "See all", x.id === "droid" ? act("sheet", "repos") : x.id === "addons" ? act("root", "addons") : act("remoteapps", x.id.slice(7)))}${grid(x.apps.filter(keep))}</section>`).join("") } });
 })();

@@ -22,7 +22,7 @@
     S.outs[job] = { job, source: p.source, id: p.id, key: c?.key || "", icon: c ? "" : p.source, name: more.with ? more.with.map((x) => src(x).name).join(" and ") : name, action, text: "", state: "", why: "" }; for (const k of Object.keys(S.outs).slice(0, -30)) if (!S.jobs[k]) delete S.outs[k];
     const icon = p.source === "fluid" ? fluidIcon(p.id) : Promise.resolve(p.source === "web" ? (action === "install" ? siteIcon(c || p, p) : "") : "");
     const asks = FS.phone() && ["install", "update"].includes(action); if (asks) { S.jobs[job].wait = { action, p, more }; S.jobs[job].step = "Waiting for your permission"; }
-    Promise.all([icon, !asks || permit()]).then(([i, yes]) => { const j = S.jobs[job]; if (!j) return; if (!yes) return over({ job, state: "stopped" }); if (j.wait) { delete j.wait; j.step = ""; } return invoke("job", { args: { job, source: p.source, action, id: p.id || "", origin: p.origin || "", ...more, name, icon: i } }); }).catch((e) => over({ job, state: "failed", why: String(e) }));
+    Promise.all([icon, !asks || permit()]).then(([i, yes]) => { const j = S.jobs[job]; if (!j) return; if (!yes) return over({ job, state: "stopped" }); if (j.stopping) return over({ job, state: "stopped" }); if (j.wait) { delete j.wait; j.step = ""; } return invoke("job", { args: { job, source: p.source, action, id: p.id || "", origin: p.origin || "", ...more, name, icon: i } }); }).catch((e) => over({ job, state: "failed", why: String(e) }));
     if (c) paint(c); if (S.jobs[job]?.all || cur().v === "activity") render(1);
     return new Promise((ok) => (waiting[job] = ok));
   }
@@ -42,7 +42,7 @@
     const j = S.jobs[e.job]; if (!j) return; const was = S.upd; if (e.state === "done" && (j.all || j.ids)) S.upd = S.upd?.filter((p) => !covers(j, p)); delete S.jobs[e.job]; S.result = e.result; const c = Object.values(REG).find((c) => c.from.some((p) => p.source === j.source && p.id === j.id));
     const o = S.outs[e.job]; if (o) { o.state = e.state; o.why = e.why || ""; if (e.state === "done" && was !== S.upd) o.name += `, ${was.length - S.upd.length} update${was.length - S.upd.length === 1 ? "" : "s"}`; }
     if (e.state === "failed") { if (c && !j.all) S.fail[c.key] = e.why; if (j.all || !c) S.updFail = e.why; toast(`${j.name}: ${e.why}`, Object.assign(() => A.log(), { label: "Log" })); }
-    if (e.state === "stopped") toast("Stopped");
+    if (e.state === "stopped" && !j.quiet) toast("Stopped"); if (e.state === "stopped" && j.quiet === 2 && o) o.hide = 1;
     if (e.result?.left) S.left = 1; if (e.state === "done" && c && !j.ids) { settle(j, c, e.result); if (j.action === "install") { S.pop = c.key; setTimeout(() => (S.pop = ""), 700); } }
     waiting[e.job]?.(e.state); delete waiting[e.job]; later(); render(1);
   }
@@ -60,6 +60,9 @@
   let ft = 0; const refluid = async () => { if (Date.now() - ft > 6e4) { ft = Date.now(); await FS.loadFluid(true); } };
   T.event.listen("job", ({ payload: e }) => {
     const j = S.jobs[e.job]; if (!j) return; if (e.state !== "running") return over(e);
+    // A stop can arrive before the change has begun, so it is repeated. An administrator's change that did begin goes on.
+    if (e.out || (e.step && e.step !== "Waiting for its turn")) j.begun = 1;
+    if (j.stopping) { if (FS.ui.canStop(j) || FS.ui.waits(j)) call("stop", { job: e.job }); else j.stopping = 0; }
     if (!j.stopping) { j.percent = e.percent ?? j.percent; j.step = e.step || j.step; }
     const o = S.outs[e.job]; if (o && e.out) { o.text = (o.text + e.out).slice(-2e5); app.querySelectorAll(`[data-out="${j.job}"]`).forEach((n) => { const low = n.scrollHeight - n.scrollTop - n.clientHeight < 40; if (n.textContent.length > 2.4e5 || n.textContent === "Nothing printed yet") n.textContent = o.text; else n.append(e.out); if (low) n.scrollTop = n.scrollHeight; }); } const c = Object.values(REG).find((c) => c.from.some((p) => p.source === j.source && p.id === j.id)); if (c) paint(c);
     app.querySelectorAll(`[data-step="${j.job}"]`).forEach((n) => (n.textContent = j.step || "Working")); app.querySelectorAll(`[data-bar="${j.job}"] i`).forEach((n) => { n.style.width = (j.percent ?? 30) + "%"; n.parentNode.classList.toggle("wait", j.percent == null); }); app.querySelectorAll(`[data-pct="${j.job}"]`).forEach((n) => (n.textContent = j.percent != null ? j.percent + "%" : ""));
@@ -226,6 +229,13 @@ let bt; const theme = (soft) => {
     permitgo: async () => { S.set.resume = { t: Date.now(), l: Object.values(S.jobs).filter((j) => j.wait).map((j) => j.wait) }; FS.save(); let on = false; try { on = await call("allow_install"); } catch (e) { S.permitWhy = String(e); } if (on) { S.sheet = null; permitted(true); } else { S.permitOff = 1; delete S.set.resume; FS.save(); } render(1); }, choose: (v) => { const [k, to] = v.split("|"), c = REG[k], o = own(c), p = c.from.find((x) => keyOf(x) === to); if (o && keyOf(o) === to) return A.close(); if (o) { S.sheet = `swap:${v}`; return render(1); } S.sheet = null; render(1); run("install", p, c); },
     swapgo: async (v) => { const [k, to] = v.split("|"), c = REG[k], o = own(c), p = c.from.find((x) => keyOf(x) === to); S.sheet = null; render(1); if (await run("install", p, c) === "done" && await run("remove", o, c) === "done") toast(`${c.name} now comes from ${src(p.source).name}`); },
     remove: (k) => { const p = S.instMap[k], c = REG[k] || card(p), purge = !!S.f.purge; S.sheet = null; S.f.purge = 0; if (cur().v === "manage") S.stack.pop(); render(1); run("remove", p, c, { purge }).then((r) => r === "done" && toast(`${p.name} was removed${S.left ? (S.left = 0, ". Now drag its gray icon off your home screen") : ""}`, purge ? null : () => run("install", p, c))); },
+    /** Drops every update that waits, and stops the ones that run where that can't break anything. */
+    stopall: () => {
+      const l = FS.ui.updating(), stay = [];
+      l.forEach((j) => { const q = FS.ui.waits(j); if (!q && !FS.ui.canStop(j)) return stay.push(j); if (!j.stopping) { j.quiet = q ? 2 : 1; A.stop(j.job); } });
+      const n = stay.map((j) => j.with ? j.with.map((s) => src(s).name).join(" and ") : j.name).join(" and ");
+      toast(stay.length ? `${l.length > stay.length ? "The rest is canceled. " : ""}${n} already started and can't be stopped safely` : "Updates canceled"); render(1);
+    },
     updall: () => {
       S.sheet = null; if (!S.upd?.length) return toast("Everything is current"); if (cur().v !== "updates") go({ v: "updates" }); updates(S.upd); render(1);
     },
