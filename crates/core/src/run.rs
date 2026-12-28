@@ -88,6 +88,7 @@ impl Default for System {
             .timeout_connect(Some(Duration::from_secs(12)))
             .timeout_recv_response(Some(Duration::from_secs(25)))
             .timeout_recv_body(Some(Duration::from_secs(1800)))
+            .timeout_per_read(Some(Duration::from_secs(40)))
             .user_agent(concat!("FluidStore/", env!("CARGO_PKG_VERSION")))
             .build();
         System { web: c.into(), github: Default::default(), terminal: false }
@@ -266,7 +267,16 @@ pub fn refused(why: &str) -> bool {
 fn web_error(e: ureq::Error) -> Error {
     match e {
         ureq::Error::StatusCode(c) => Error::Failed(format!("The website answered with error {c}.")),
-        _ => Error::Offline,
+        e => {
+            // The person sees plain words. The log keeps what really happened.
+            log::note(&format!("connection: {e}"));
+            match e {
+                ureq::Error::Timeout(_) => {
+                    Error::Failed("The website took too long to answer. Try again.".into())
+                }
+                _ => Error::Offline,
+            }
+        }
     }
 }
 
@@ -445,7 +455,7 @@ impl Runner for System {
     }
 
     fn fetch(&self, url: &str, post: Option<&str>) -> Result<String, Error> {
-        let r = match post {
+        let ask = || match post {
             Some(b) => self.web.post(url).header("content-type", "application/json").send(b),
             None => {
                 let mut q = self.web.get(url).header("accept", "application/json, text/plain, */*");
@@ -460,6 +470,16 @@ impl Runner for System {
                 }
             }
         };
+        let r = ask().or_else(|e| match e {
+            // One short drop shouldn't end anything. Without any network this fails at once anyway.
+            ureq::Error::StatusCode(_) | ureq::Error::HostNotFound => Err(e),
+            _ if post.is_some() => Err(e),
+            e => {
+                log::note(&format!("connection: {e}, asking once more"));
+                std::thread::sleep(Duration::from_millis(800));
+                ask()
+            }
+        });
         r.map_err(|e| match e {
             ureq::Error::StatusCode(401) if url.starts_with(GITHUB) => {
                 Error::Failed("GitHub didn't accept your token. Check it in Settings, GitHub.".into())
@@ -500,6 +520,7 @@ impl Runner for System {
 
     /// A connection that hangs can't be interrupted, so it runs beside this and is left behind on a stop.
     fn download(&self, url: &str, to: &Path, tell: Tell, stop: &AtomicBool) -> Result<String, Error> {
+        let _turn = Turn::wait(tell, stop)?;
         static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
         let part = to.with_extension(format!("{}-{n}.part", std::process::id()));
@@ -530,45 +551,124 @@ impl Runner for System {
     }
 }
 
+/// Downloads one file. When the connection drops, it goes on where it stopped instead of giving up.
 fn fetch(web: &ureq::Agent, url: &str, to: &Path, tell: Tell, stop: &AtomicBool) -> Result<String, Error> {
-    {
-        use sha2::{Digest, Sha256};
-        let mut r = web.get(url).call().map_err(web_error)?;
-        let all =
-            r.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
-        let io = |e: std::io::Error| Error::Failed(format!("The file couldn't be saved: {e}"));
-        let mut f = std::fs::File::create(to).map_err(io)?;
-        let (mut body, mut hash, mut done, mut shown) =
-            (r.body_mut().as_reader(), Sha256::new(), 0u64, 255u8);
-        let from = url.split('?').next().unwrap_or(url);
-        tell(Progress { out: format!("Downloading {from}\n"), ..Default::default() });
-        let mut buf = vec![0u8; 128 << 10];
-        loop {
+    use sha2::{Digest, Sha256};
+    let io = |e: std::io::Error| Error::Failed(format!("The file couldn't be saved: {e}"));
+    let mut f = std::fs::File::create(to).map_err(io)?;
+    let (mut hash, mut done, mut all, mut shown, mut tag) = (Sha256::new(), 0u64, 0u64, 255u8, String::new());
+    let from = url.split('?').next().unwrap_or(url);
+    tell(Progress { out: format!("Downloading {from}\n"), ..Default::default() });
+    let (mut tries, mut buf) = (0u32, vec![0u8; 128 << 10]);
+    loop {
+        let before = done;
+        let why = 'one: {
+            let mut q = web.get(url);
+            if done > 0 {
+                q = q.header("range", format!("bytes={done}-"));
+                if !tag.is_empty() {
+                    q = q.header("if-range", &tag);
+                }
+            }
+            let mut r = match q.call() {
+                Ok(r) => r,
+                // The server is there and says no. Asking again only helps when it is busy.
+                Err(ureq::Error::StatusCode(c)) if c < 500 && c != 429 => {
+                    return Err(web_error(ureq::Error::StatusCode(c)))
+                }
+                Err(e) => break 'one web_error(e),
+            };
+            let head = |k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+            let long = head("content-length").parse::<u64>().unwrap_or(0);
+            if done > 0
+                && (r.status() != 206 || !head("content-range").starts_with(&format!("bytes {done}-")))
+            {
+                // It sends everything again, so start again too.
+                f.set_len(0).and_then(|_| std::io::Seek::rewind(&mut f)).map_err(io)?;
+                (hash, done) = (Sha256::new(), 0);
+            }
+            all = if long > 0 { done + long } else { 0 };
+            tag = Some(head("etag")).filter(|t| !t.starts_with("W/")).unwrap_or_default();
+            let mut body = r.body_mut().as_reader();
+            loop {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(Error::Stopped);
+                }
+                let n = match body.read(&mut buf) {
+                    Ok(0) if all > 0 && done < all => break 'one broke("it ended too early"),
+                    Ok(0) => {
+                        f.sync_all().map_err(io)?;
+                        return Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect());
+                    }
+                    Ok(n) => n,
+                    Err(e) => break 'one broke(&e.to_string()),
+                };
+                f.write_all(&buf[..n]).map_err(io)?;
+                hash.update(&buf[..n]);
+                done += n as u64;
+                let pc = (done * 100).checked_div(all).unwrap_or(0).min(100) as u8;
+                if pc != shown {
+                    shown = pc;
+                    tell(Progress {
+                        percent: (all > 0).then_some(pc),
+                        step: "Downloading".into(),
+                        ..Default::default()
+                    });
+                }
+            }
+        };
+        // Every bit of progress earns new tries. Without any, five are enough.
+        tries = if done > before { 1 } else { tries + 1 };
+        if tries >= 5 {
+            return Err(why);
+        }
+        tell(Progress {
+            percent: (all > 0).then_some(shown),
+            step: "The connection dropped. Trying again".into(),
+            out: format!("The connection dropped after {} MB, trying again\n", done >> 20),
+        });
+        let until = Instant::now() + Duration::from_millis(if cfg!(test) { 5 } else { 1000 << tries });
+        while Instant::now() < until {
             if stop.load(Ordering::Relaxed) {
                 return Err(Error::Stopped);
             }
-            let n = body.read(&mut buf).map_err(|_| Error::Offline)?;
-            if n == 0 {
-                break;
-            }
-            f.write_all(&buf[..n]).map_err(io)?;
-            hash.update(&buf[..n]);
-            done += n as u64;
-            let pc = (done * 100).checked_div(all).unwrap_or(0).min(100) as u8;
-            if pc != shown {
-                shown = pc;
-                tell(Progress {
-                    percent: (all > 0).then_some(pc),
-                    step: "Downloading".into(),
-                    ..Default::default()
-                });
-            }
+            std::thread::sleep(Duration::from_millis(50).min(until - Instant::now().min(until)));
         }
-        if all > 0 && done != all {
-            return Err(Error::Offline);
+    }
+}
+
+fn broke(why: &str) -> Error {
+    log::note(&format!("download broke off: {why}"));
+    Error::Failed("The connection dropped several times during the download. Try again.".into())
+}
+
+/// Three downloads at a time. More of them only take the connection away from each other.
+struct Turn;
+static TURNS: std::sync::Mutex<u32> = std::sync::Mutex::new(0);
+impl Turn {
+    fn wait(tell: Tell, stop: &AtomicBool) -> Result<Turn, Error> {
+        let mut told = false;
+        loop {
+            {
+                let mut n = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+                if *n < 3 {
+                    *n += 1;
+                    return Ok(Turn);
+                }
+            }
+            if !std::mem::replace(&mut told, true) {
+                tell(Progress { step: "Waiting for the other downloads".into(), ..Default::default() });
+            }
+            if stop.load(Ordering::Relaxed) {
+                return Err(Error::Stopped);
+            }
+            std::thread::sleep(Duration::from_millis(100));
         }
-        f.sync_all().map_err(io)?;
-        Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *TURNS.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
     }
 }
 
@@ -614,6 +714,73 @@ mod tests {
     fn output_is_plain_and_refusals_are_noticed() {
         assert_eq!(uncolored("\u{1b}[1;32mDone\u{1b}[0m 5%\u{1b}]0;title\u{7}!"), "Done 5%!");
         assert!(refused("error: access denied (try with sudo)") && !refused("there is no such app"));
+    }
+
+    /// A server that hangs up in the middle, twice, and then sends the rest.
+    #[test]
+    fn a_dropped_download_goes_on_where_it_stopped() {
+        use std::net::TcpListener;
+        let data: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
+        for ranges in [true, false] {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            let (at, d) = (format!("http://{}/file", l.local_addr().unwrap()), data.clone());
+            let served = std::thread::spawn(move || {
+                let mut asked = vec![];
+                for n in 0..3 {
+                    let (mut c, _) = l.accept().unwrap();
+                    let (mut q, mut b) = (String::new(), [0u8; 1]);
+                    while !q.ends_with("\r\n\r\n") && c.read(&mut b).unwrap() > 0 {
+                        q.push(b[0] as char);
+                    }
+                    let from = q
+                        .to_lowercase()
+                        .split("range: bytes=")
+                        .nth(1)
+                        .map_or(0, |x| x.split('-').next().unwrap().parse::<usize>().unwrap());
+                    asked.push(from);
+                    let start = if ranges { from } else { 0 };
+                    let head = if start > 0 {
+                        format!(
+                            "206 Partial Content\r\nContent-Range: bytes {start}-{}/{}",
+                            d.len() - 1,
+                            d.len()
+                        )
+                    } else {
+                        "200 OK".into()
+                    };
+                    let rest = &d[start..];
+                    let _ = write!(
+                        c,
+                        "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        rest.len()
+                    );
+                    let _ = c.write_all(if n < 2 { &rest[..100_000] } else { rest });
+                }
+                asked
+            });
+            let to = std::env::temp_dir().join(format!("fluidstore-drop-{}-{ranges}", std::process::id()));
+            let web = ureq::Agent::new_with_defaults();
+            let got = fetch(&web, &at, &to, &mut |_| {}, &AtomicBool::new(false)).unwrap();
+            use sha2::Digest;
+            let want: String = sha2::Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!((got, std::fs::read(&to).unwrap() == data), (want, true));
+            assert_eq!(
+                served.join().unwrap(),
+                if ranges { [0, 100_000, 200_000] } else { [0, 100_000, 100_000] }
+            );
+            let _ = std::fs::remove_file(&to);
+        }
+    }
+
+    #[test]
+    fn only_three_downloads_at_a_time() {
+        let go = AtomicBool::new(false);
+        let l: Vec<Turn> = (0..3).map(|_| Turn::wait(&mut |_| {}, &go).unwrap()).collect();
+        let mut said = String::new();
+        assert!(matches!(Turn::wait(&mut |p| said = p.step, &AtomicBool::new(true)), Err(Error::Stopped)));
+        assert_eq!(said, "Waiting for the other downloads");
+        drop(l);
+        assert!(Turn::wait(&mut |_| {}, &go).is_ok());
     }
 
     #[cfg(target_os = "linux")]

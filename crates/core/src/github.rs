@@ -132,13 +132,28 @@ pub struct Install<'a> {
 /// Where AppImages go: the folder the person already uses, or ~/Applications.
 pub fn app_dir() -> Option<PathBuf> {
     let h = desktop::home()?;
-    Some(
-        ["AppImages", "Applications"]
-            .iter()
-            .map(|d| h.join(d))
-            .find(|d| d.is_dir())
-            .unwrap_or_else(|| h.join("Applications")),
-    )
+    let l = ["AppImages", "Applications"].map(|d| h.join(d));
+    let there =
+        l.iter().find(|d| d.is_dir() && may_write(d).is_ok()).or_else(|| l.iter().find(|d| d.is_dir()));
+    Some(there.unwrap_or(&l[1]).clone())
+}
+
+/// Makes sure a folder is there and takes new files. Says which one and what helps when it doesn't.
+fn may_write(dir: &Path) -> Result<(), Error> {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let probe = dir.join(format!(".fluidstore-{}-{n}", std::process::id()));
+    let r = std::fs::create_dir_all(dir)
+        .and_then(|_| std::fs::write(&probe, ""))
+        .and_then(|_| std::fs::remove_file(&probe));
+    r.map_err(|e| {
+        let d = dir.display();
+        Error::Failed(if e.kind() == std::io::ErrorKind::PermissionDenied && cfg!(unix) {
+            format!("FluidStore may not save files in {d}. The folder probably belongs to the administrator. To get it back, run this in a terminal and try again: sudo chown -R \"$USER\" {}", quote(&d.to_string()))
+        } else {
+            format!("FluidStore can't save files in {d}: {e}")
+        })
+    })
 }
 
 pub fn install(r: &dyn Runner, a: &Install, tell: Tell, stop: &AtomicBool) -> Result<String, Error> {
@@ -165,7 +180,11 @@ pub fn install(r: &dyn Runner, a: &Install, tell: Tell, stop: &AtomicBool) -> Re
             None => (app_dir().ok_or(Error::Unsupported)?, format!("{}.appimage", a.id)),
         }
     };
-    std::fs::create_dir_all(&dir).map_err(io)?;
+    // Before the download, so nobody waits for one that can't be kept.
+    may_write(&dir)?;
+    if cfg!(unix) && a.replace.is_none() {
+        may_write(entry_path(a.id).ok_or(Error::Unsupported)?.parent().unwrap_or(&dir))?;
+    }
     let (to, part) = (dir.join(&name), dir.join(format!(".{name}.part")));
     let got = r.download(&file.url, &part, tell, stop).inspect_err(|_| drop(std::fs::remove_file(&part)))?;
     if !want.is_empty() && got != want {
@@ -239,22 +258,36 @@ fn entry_path(id: &str) -> Option<PathBuf> {
     Some(desktop::data_home()?.join("applications").join(format!("fluidstore-{id}.desktop")))
 }
 
+/// Writes a small file in one step. That also replaces one that belongs to someone else.
+fn save(to: &Path, t: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(to.parent().unwrap_or(to))?;
+    let part = to.with_extension("part");
+    std::fs::write(&part, t)?;
+    std::fs::rename(&part, to).inspect_err(|_| drop(std::fs::remove_file(&part)))
+}
+
 fn write_entry(a: &Install, file: &Path, version: &str) -> std::io::Result<()> {
     let one = |s: &str| s.replace(['\n', '\r'], " ");
     let icon = match (a.icon, desktop::data_home()) {
         (Some(svg), Some(d)) => {
-            let p = d.join("icons/hicolor/scalable/apps").join(format!("fluidstore-{}.svg", a.id));
-            std::fs::create_dir_all(p.parent().unwrap())?;
-            std::fs::write(&p, svg)?;
-            format!("fluidstore-{}", a.id)
+            let name = format!("fluidstore-{}", a.id);
+            let icons = d.join("icons/hicolor/scalable/apps");
+            let near = file.parent().unwrap_or(file).join(".icons");
+            // The usual folder is sometimes closed. An icon is never worth failing for, so it goes next to the app.
+            if save(&icons.join(format!("{name}.svg")), svg).is_ok() {
+                name
+            } else if save(&near.join(format!("{name}.svg")), svg).is_ok() {
+                near.join(format!("{name}.svg")).to_string_lossy().into()
+            } else {
+                "application-x-executable".into()
+            }
         }
         _ => "application-x-executable".into(),
     };
     let p = entry_path(a.id).ok_or(std::io::ErrorKind::NotFound)?;
-    std::fs::create_dir_all(p.parent().unwrap())?;
-    std::fs::write(
-        p,
-        format!(
+    save(
+        &p,
+        &format!(
             "[Desktop Entry]\nType=Application\nName={}\nComment={}\nExec={} %U\nIcon={icon}\nTerminal=false\nCategories=Utility;\nX-AppImage-Version={version}\nX-FluidStore-Repo={}\n",
             one(a.name),
             one(a.summary),
@@ -319,6 +352,24 @@ pub fn appimage(e: &desktop::Entry) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn says_which_folder_is_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("fluidstore-closed-{}", std::process::id()));
+        may_write(&d).unwrap();
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
+        save(&d.join("a.svg"), "one").and_then(|_| save(&d.join("a.svg"), "two")).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("a.svg")).unwrap(), "two");
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o555)).unwrap();
+        if !crate::run::is_root() {
+            let e = may_write(&d).unwrap_err().to_string();
+            assert!(e.contains(&d.display().to_string()) && e.contains("sudo chown -R"), "{e}");
+        }
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     #[test]
     fn reads_links() {
