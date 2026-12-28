@@ -18,6 +18,8 @@ pub struct Installed {
     /// SHA-256 of the certificate it is signed with. Only the same one can update it.
     pub signer: String,
     pub system: bool,
+    /// The package that installed it. Empty when Android doesn't say.
+    pub from: String,
     /// Has something to open.
     pub opens: bool,
 }
@@ -103,6 +105,22 @@ fn twin<'a>(p: &Installed, apps: &'a [Apk]) -> Option<&'a Apk> {
         .max_by_key(|a| a.number)
 }
 
+/// Where an app that FluidStore can't manage came from, in words. Empty when nobody knows.
+fn origin(p: &Installed) -> &'static str {
+    match p.from.as_str() {
+        "com.android.vending" => "Google Play",
+        "com.aurora.store" => "Aurora Store",
+        "app.accrescent.client" => "Accrescent",
+        "app.grapheneos.apps" => "GrapheneOS",
+        "dev.imranr.obtainium" | "dev.imranr.obtainium.fdroid" => "Obtainium",
+        "org.fdroid.fdroid" | "org.fdroid.basic" => "F-Droid",
+        "com.sec.android.app.samsungapps" => "Galaxy Store",
+        "com.amazon.venezia" => "Amazon Appstore",
+        _ if p.system => "Came with your phone",
+        _ => "",
+    }
+}
+
 /// Apps for the Installed page. The Fluid apps are listed on their own. Everything someone can open or
 /// added is an app, also when it came with the phone. The rest are parts of Android.
 pub fn here(l: &[Installed], apps: &[Apk], saved: &Value) -> Vec<Package> {
@@ -115,6 +133,7 @@ pub fn here(l: &[Installed], apps: &[Apk], saved: &Value) -> Vec<Package> {
             _ => ("android".to_string(), p.id.clone()),
         };
         Package {
+            origin: if source == "android" { origin(p).into() } else { String::new() },
             source,
             id,
             name: p.name.clone(),
@@ -234,6 +253,12 @@ mod tests {
             has("c", 1, "q"),
         ];
         let saved = json!([{ "repo": "someone/lantern", "pkg": "c" }]);
+        let play = Installed { from: "com.android.vending".into(), ..has("bank", 1, "s") };
+        let h =
+            here(&[play, l[0].clone(), Installed { system: true, ..has("camera", 1, "s") }], &apps, &saved);
+        let from = |id: &str| h.iter().find(|p| p.id == id).map(|p| (p.source.as_str(), p.origin.as_str()));
+        assert_eq!(from("bank"), Some(("android", "Google Play")));
+        assert_eq!(from("camera"), Some(("android", "Came with your phone")));
         let h = here(&l, &apps, &saved);
         let s: Vec<(&str, &str)> = h.iter().map(|p| (p.source.as_str(), p.id.as_str())).collect();
         assert_eq!(

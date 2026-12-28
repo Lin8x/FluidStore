@@ -154,6 +154,12 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
 
     private fun launcher(id: String): Intent? = pm.getLaunchIntentForPackage(id) ?: pm.getLeanbackLaunchIntentForPackage(id)
 
+    /** The app that installed this one, such as Google Play. Empty when Android doesn't say. */
+    private fun from(id: String) = runCatching {
+        if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(id).installingPackageName
+        else @Suppress("DEPRECATION") pm.getInstallerPackageName(id)
+    }.getOrNull() ?: ""
+
     @Command
     fun list(invoke: Invoke) {
         work.execute {
@@ -171,6 +177,7 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
                     // A built-in app that got an update still counts as built in.
                     o.put("system", a.flags and ApplicationInfo.FLAG_SYSTEM != 0)
                     o.put("opens", p.packageName != activity.packageName && launcher(p.packageName) != null)
+                    o.put("from", from(p.packageName))
                     out.put(o)
                 }
                 invoke.resolve(JSObject().put("apps", out))
