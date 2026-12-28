@@ -3,13 +3,21 @@
 set -euo pipefail
 here="$PWD/.fluidstore"
 [ -n "${STORE_PASS:-}" ] || { echo "::error::The store's password is missing. Set this store up again in FluidStore"; exit 1; }
-sudo apt-get update -qq
-sudo apt-get install -y -qq fdroidserver > /dev/null
+# A try-out waits here until the person publishes. The timer must never publish it on its own.
+if [ "${TRY:-}" = true ]; then pick='.apps[]'; else pick='.apps[] | select(.waiting != true)'; fi
+if [ -z "$(jq -c "$pick" "$here/store.json")" ]; then
+  echo "NOTHING=true" >> "$GITHUB_ENV"
+  echo "::notice::Nothing is published yet"
+  exit 0
+fi
+# Ubuntu's own copy is too old to read newer Android files.
+python3 -m venv "$RUNNER_TEMP/tools"
+"$RUNNER_TEMP/tools/bin/pip" install -q "fdroidserver==2.4.6"
 work="$RUNNER_TEMP/fdroid"
 mkdir -p "$work/repo" "$work/metadata" site/fdroid
 cd "$work"
 tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-export PATH="$tools:$PATH"
+export PATH="$RUNNER_TEMP/tools/bin:$tools:$PATH"
 # The key is what makes this store yours. It is kept here, locked with a password only GitHub and you have.
 if [ -f "$here/store.key" ]; then
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$here/store.key" -out keystore.p12 -pass env:STORE_PASS
@@ -50,7 +58,7 @@ while IFS= read -r app; do
     mv "$f" "repo/${id}_$(basename "$f")"
     jq '{Name: .name, Summary: .summary, License: .license, SourceCode: ("https://github.com/" + .source), IssueTracker: ("https://github.com/" + .source + "/issues"), Categories: ["Apps"]}' <<< "$app" > "metadata/$id.yml"
   done
-done < <(jq -c '.apps[]' "$here/store.json")
+done < <(jq -c "$pick" "$here/store.json")
 fdroid update
 mkdir -p "$GITHUB_WORKSPACE/site/fdroid"
 cp -r repo "$GITHUB_WORKSPACE/site/fdroid/repo"

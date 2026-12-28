@@ -26,10 +26,10 @@ jobs:
         env: { STORE_PASS: "${{ secrets.STORE_PASS }}" }
         run: bash .fluidstore/store.sh
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        if: env.TRY != 'true'
+        if: env.TRY != 'true' && env.NOTHING != 'true'
         with: { path: site }
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-        if: env.TRY != 'true'
+        if: env.TRY != 'true' && env.NOTHING != 'true'
       - name: Stay switched on
         # GitHub turns timers off after 60 quiet days.
         run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/fluidstore-store.yml/enable"

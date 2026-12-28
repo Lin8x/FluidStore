@@ -8,6 +8,7 @@
         with: { persist-credentials: false }
       - { id: get, run: bash .fluidstore/release.sh play }
       - name: Let Google check it, and send it unless this is only a try
+        if: steps.get.outputs.skip != 'true'
         env: { PLAY_KEY: "${{ secrets.PLAY_KEY }}" }
         run: |
           (umask 077; printf '%s' "$PLAY_KEY" > "$RUNNER_TEMP/play.json")

@@ -5,6 +5,14 @@ cd "$(dirname "$0")"
 store="$1"
 get() { jq -r "$1 // empty" publish.json | tr -d '\r'; }
 note() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/stdout}"; }
+# By itself, a new release only goes to the stores someone switched that on for.
+case "${GITHUB_EVENT_NAME:-}" in release | schedule)
+  if [ "$(jq -r --arg s "$store" '(.auto // []) | index($s) != null' publish.json)" != true ]; then
+    echo "::notice::$store isn't sent by itself"
+    note skip true
+    exit 0
+  fi ;;
+esac
 from="$(get .source)"
 tag="${TAG:-}"
 [ -n "$tag" ] || tag="$(gh release view --repo "$from" --json tagName -q .tagName)"

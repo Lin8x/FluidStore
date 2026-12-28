@@ -48,11 +48,22 @@ fn get(r: &dyn Runner, path: &str, what: &str) -> Result<Value, Error> {
     good(r.api("GET", path, None)?, what)
 }
 
+/// Known stores out of a list.
+fn stores(v: &Value) -> Vec<String> {
+    let l = v.as_array().into_iter().flatten().filter_map(|s| s.as_str());
+    l.filter(|s| SENDS.iter().any(|x| x.0 == *s)).map(String::from).collect()
+}
+
 pub fn call(r: &dyn Runner, dir: Option<PathBuf>, a: &Value) -> Result<Value, Error> {
     match text(a, "do") {
         "projects" => projects(r),
         "look" => look(r, text(a, "repo")),
-        "files" => Ok(json!(packaging(&Project::read(a)?))),
+        "files" => {
+            let p = Project::read(a)?;
+            let names: Map<String, Value> =
+                SENDS.iter().map(|x| (x.0.to_string(), p.called(x.0).into())).collect();
+            Ok(json!({ "files": packaging(&p), "names": names, "home": p.home(), "store": p.store_home() }))
+        }
         "key" => key(r, &Project::read(a)?, text(a, "store"), text(a, "value")),
         "aurkey" => aur_key(r, &Project::read(a)?),
         "send" => send(r, dir, &Project::read(a)?, a["try"].as_bool().unwrap_or(true)),
@@ -157,7 +168,8 @@ pub struct Project {
     takes: Value,
     on: Vec<String>,
     edits: Map<String, Value>,
-    auto: bool,
+    /// Stores that get new releases by themselves. Only ones that were published before.
+    auto: Vec<String>,
 }
 
 fn clean(s: &str, most: usize) -> String {
@@ -189,16 +201,9 @@ impl Project {
                 .filter(|c| c.is_ascii_alphanumeric() || "._".contains(*c))
                 .collect(),
             takes: p["takes"].clone(),
-            on: p["on"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|s| s.as_str())
-                .filter(|s| SENDS.iter().any(|x| x.0 == *s))
-                .map(String::from)
-                .collect(),
+            on: stores(&p["on"]),
             edits: p["edits"].as_object().cloned().unwrap_or_default(),
-            auto: p["auto"] != false,
+            auto: stores(&p["auto"]),
             repo,
             login,
             version,
@@ -476,7 +481,7 @@ pub fn files(p: &Project) -> Vec<(String, String)> {
     if stores.is_empty() {
         return vec![];
     }
-    let when = match (p.auto, p.own) {
+    let when = match (stores.iter().any(|s| p.auto.iter().any(|a| a == s)), p.own) {
         (false, _) => String::new(),
         (true, true) => "  release: { types: [published] }".into(),
         // Nobody tells us when someone else makes a release, so look once a day.
@@ -487,7 +492,7 @@ pub fn files(p: &Project) -> Vec<(String, String)> {
     };
     let mut flow = include_str!("publish/head.yml")
         .replace("#AUTO#\n", &if when.is_empty() { String::new() } else { when + "\n" });
-    let mut conf = json!({ "source": p.repo });
+    let mut conf = json!({ "source": p.repo, "auto": p.auto });
     for s in &stores {
         flow += match *s {
             "snap" => include_str!("publish/snap.yml"),
@@ -673,7 +678,7 @@ fn aur_key(r: &dyn Runner, p: &Project) -> Result<Value, Error> {
 }
 
 /// Adds this app to the person's own Android store.
-fn prepare_store(r: &dyn Runner, dir: Option<PathBuf>, p: &Project) -> Result<(), Error> {
+fn prepare_store(r: &dyn Runner, dir: Option<PathBuf>, p: &Project, only_try: bool) -> Result<(), Error> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let home = ensure(r, p, "own")?;
     let old = r.api("GET", &format!("/repos/{home}/contents/.fluidstore/store.json"), None)?;
@@ -693,8 +698,12 @@ fn prepare_store(r: &dyn Runner, dir: Option<PathBuf>, p: &Project) -> Result<()
     } else {
         old
     };
-    let me = json!({ "source": p.repo, "file": p.pattern("android"), "name": p.name, "summary": p.summary, "license": if p.license.is_empty() { "Unknown" } else { p.license.as_str() } });
+    let mut me = json!({ "source": p.repo, "file": p.pattern("android"), "name": p.name, "summary": p.summary, "license": if p.license.is_empty() { "Unknown" } else { p.license.as_str() } });
     if let Some(l) = store["apps"].as_array_mut() {
+        let out = l.iter().any(|a| a["source"] == me["source"] && a["waiting"] != true);
+        if only_try && !out {
+            me["waiting"] = json!(true);
+        }
         l.retain(|a| a["source"] != me["source"]);
         l.push(me);
     }
@@ -771,7 +780,7 @@ fn send(r: &dyn Runner, dir: Option<PathBuf>, p: &Project, only_try: bool) -> Re
         start(&home, FLOW, &mine.join(" "))?;
     }
     if l.contains(&"own") {
-        prepare_store(r, dir, p)?;
+        prepare_store(r, dir, p, only_try)?;
         start(&p.store_home(), STORE_FLOW, "own")?;
     }
     Ok(json!({ "stores": l }))
@@ -908,6 +917,7 @@ fn find(r: &dyn Runner, p: &Project) -> Value {
             }),
             "choco" => choco(r, &n, &p.version),
             "winget" => winget(r, &n, &p.version),
+            "own" => own_store(r, p),
             _ => None,
         };
         if let Some(x) = x {
@@ -915,6 +925,18 @@ fn find(r: &dyn Runner, p: &Project) -> Value {
         }
     }
     json!(o)
+}
+
+/// What the person's own store hands out right now.
+fn own_store(r: &dyn Runner, p: &Project) -> Option<Value> {
+    let at = format!("https://{}.github.io/{STORE}", p.login.to_lowercase());
+    let v: Value =
+        serde_json::from_str(&r.fetch(&format!("{at}/fdroid/repo/index-v1.json"), None).ok()?).ok()?;
+    let here = format!("https://github.com/{}", p.repo);
+    let app = v["apps"].as_array()?.iter().find(|a| text(a, "sourceCode").eq_ignore_ascii_case(&here))?;
+    let version = text(&v["packages"][text(app, "packageName")][0], "versionName").to_string();
+    let add = r.fetch(&format!("{at}/address.txt"), None).unwrap_or_default().trim().to_string();
+    (!version.is_empty()).then(|| json!({ "version": version, "state": "live", "link": at, "add": add }))
 }
 
 fn choco(r: &dyn Runner, n: &str, v: &str) -> Option<Value> {
@@ -1184,16 +1206,13 @@ mod tests {
             "a try unless told otherwise"
         );
         let flow = h.files.lock().unwrap()["sam/lantern:.github/workflows/fluidstore-publish.yml"].clone();
-        assert!(
-            flow.contains("release: { types: [published] }")
-                && flow.contains("  snap:\n")
-                && !flow.contains("  aur:\n")
-        );
+        assert!(flow.contains("  snap:\n") && !flow.contains("  aur:\n"));
 
         let h = hub();
         let mut a = project(&h, "quillfold/inkwell", &["snap", "own"]);
         a["do"] = json!("send");
         a["try"] = json!(false);
+        a["project"]["auto"] = json!(["snap"]);
         call(&h, None, &a).unwrap();
         assert!(!h.log.lock().unwrap().iter().any(|l| !l.starts_with("GET") && l.contains("quillfold")));
         let f = h.files.lock().unwrap();
@@ -1202,7 +1221,10 @@ mod tests {
             f["sam/inkwell-packages:.github/workflows/fluidstore-publish.yml"].contains("schedule: [{ cron:")
         );
         let store: Value = serde_json::from_str(&f["sam/android-store:.fluidstore/store.json"]).unwrap();
-        assert_eq!(store["apps"][0]["file"], "Lantern-*.apk");
+        assert_eq!(
+            (&store["apps"][0]["file"], &store["apps"][0]["waiting"]),
+            (&json!("Lantern-*.apk"), &Value::Null)
+        );
         drop(f);
         assert_eq!(h.open("sam/android-store:STORE_PASS").len(), 64);
         // A second app joins the same store, and the password stays the same.
