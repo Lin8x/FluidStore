@@ -19,6 +19,7 @@ pub mod log;
 pub mod merge;
 pub mod phone;
 pub mod picture;
+pub mod polite;
 pub mod publish;
 pub mod run;
 pub mod source;

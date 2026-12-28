@@ -1,4 +1,5 @@
 use crate::log;
+use crate::polite::{self, Polite};
 use crate::source::{Error, Plan};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -27,6 +28,12 @@ pub trait Runner: Send + Sync {
     /// Starts something that keeps running on its own.
     fn start(&self, plan: &Plan) -> Result<(), Error>;
     fn fetch(&self, url: &str, post: Option<&str>) -> Result<String, Error>;
+    /// Where an address sends people on to, without going there.
+    fn leads_to(&self, _url: &str) -> Option<String> {
+        None
+    }
+    /// A folder for answers that are good for a while.
+    fn keep_in(&self, _dir: std::path::PathBuf) {}
     /// The person's own GitHub token, only ever sent to api.github.com. Empty takes it away.
     fn github(&self, _token: &str) {}
     /// One call to GitHub's own interface, as the person. `path` starts with a slash.
@@ -49,6 +56,7 @@ pub struct Reply {
 pub struct System {
     web: ureq::Agent,
     github: std::sync::Mutex<String>,
+    polite: std::sync::Arc<Polite>,
     /// Someone types in a terminal: ask for the password there, not in a window.
     terminal: bool,
 }
@@ -79,6 +87,10 @@ pub fn unlock() -> Result<(), String> {
     }
 }
 
+fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 const GITHUB: &str = "https://api.github.com/";
 
 impl Default for System {
@@ -91,7 +103,7 @@ impl Default for System {
             .timeout_per_read(Some(Duration::from_secs(40)))
             .user_agent(concat!("FluidStore/", env!("CARGO_PKG_VERSION")))
             .build();
-        System { web: c.into(), github: Default::default(), terminal: false }
+        System { web: c.into(), github: Default::default(), polite: Default::default(), terminal: false }
     }
 }
 
@@ -455,47 +467,114 @@ impl Runner for System {
     }
 
     fn fetch(&self, url: &str, post: Option<&str>) -> Result<String, Error> {
-        let ask = || match post {
-            Some(b) => self.web.post(url).header("content-type", "application/json").send(b),
-            None => {
-                let mut q = self.web.get(url).header("accept", "application/json, text/plain, */*");
-                if url.starts_with("https://api.snapcraft.io/") {
-                    q = q.header("snap-device-series", "16");
-                }
-                let token = self.github.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                if !token.is_empty() && url.starts_with(GITHUB) {
-                    q.header("authorization", format!("Bearer {token}")).call()
-                } else {
-                    q.call()
-                }
-            }
+        let (p, host) = (&*self.polite, polite::host(url));
+        let key = post.map_or_else(|| url.to_string(), |b| format!("{url}\n{b}"));
+        let old = p.last(&key);
+        if let Some(k) = old.as_ref().filter(|k| p.fresh(url, k)) {
+            return Ok(k.body.clone());
+        }
+        let _turn = p.turn(host);
+        let token = Some(lock(&self.github).clone()).filter(|t| !t.is_empty() && url.starts_with(GITHUB));
+        // An answer from before is better than none while a website wants a break.
+        let instead = |s: u64| match &old {
+            Some(k) => Ok(k.body.clone()),
+            None => Err(polite::busy(host, s, token.is_some())),
         };
-        let r = ask().or_else(|e| match e {
-            // One short drop shouldn't end anything. Without any network this fails at once anyway.
-            ureq::Error::StatusCode(_) | ureq::Error::HostNotFound => Err(e),
-            _ if post.is_some() => Err(e),
-            e => {
-                log::note(&format!("connection: {e}, asking once more"));
-                std::thread::sleep(Duration::from_millis(800));
-                ask()
+        if let Some(s) = p.waits(host) {
+            return instead(s);
+        }
+        let ask = || {
+            let mut q = ureq::http::Request::builder().uri(url);
+            q = match post {
+                Some(_) => q.method("POST").header("content-type", "application/json"),
+                None => q.header("accept", "application/json, text/plain, */*"),
+            };
+            if url.starts_with("https://api.snapcraft.io/") {
+                q = q.header("snap-device-series", "16");
             }
-        });
-        r.map_err(|e| match e {
-            ureq::Error::StatusCode(401) if url.starts_with(GITHUB) => {
-                Error::Failed("GitHub didn't accept your token. Check it in Settings, GitHub.".into())
+            if let Some(t) = &token {
+                q = q.header("authorization", format!("Bearer {t}"));
             }
-            ureq::Error::StatusCode(403 | 429) if url.starts_with(GITHUB) => Error::Failed(
-                "GitHub only answers 60 times an hour without an account, and that is used up. Try again later, or connect GitHub in Settings.".into(),
-            ),
-            e => web_error(e),
-        })?.body_mut().with_config().limit(24 << 20).read_to_string().map_err(web_error)
+            if let Some(k) = old.as_ref().filter(|k| !k.etag.is_empty()) {
+                q = q.header("if-none-match", &k.etag);
+            }
+            let q = q.body(post.unwrap_or("").to_string())?;
+            self.web.run(self.web.configure_request(q).http_status_as_error(false).build())
+        };
+        for again in [true, false] {
+            let mut r = match ask() {
+                Ok(r) => r,
+                // One short drop shouldn't end anything. Without any network this fails at once anyway.
+                Err(e) if again && post.is_none() && !matches!(e, ureq::Error::HostNotFound) => {
+                    log::note(&format!("connection: {e}, asking once more"));
+                    std::thread::sleep(Duration::from_millis(800));
+                    continue;
+                }
+                Err(e) => return Err(web_error(e)),
+            };
+            let status = r.status().as_u16();
+            let heads = r.headers().clone();
+            let head = |k: &str| heads.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+            if let (304, Some(k)) = (status, &old) {
+                p.remember(&key, url, &k.etag, &k.body, post.is_none());
+                return Ok(k.body.clone());
+            }
+            let body = r.body_mut().with_config().limit(24 << 20).read_to_string();
+            if (200..300).contains(&status) {
+                let body = body.map_err(web_error)?;
+                p.remember(&key, url, &head("etag"), &body, post.is_none());
+                return Ok(body);
+            }
+            if let Some(s) = polite::pause(status, &head, &body.unwrap_or_default(), polite::now()) {
+                if again && s <= 5 {
+                    std::thread::sleep(Duration::from_secs(s));
+                    continue;
+                }
+                p.wait_for(host, s);
+                return instead(s);
+            }
+            return Err(match status {
+                401 if token.is_some() => {
+                    Error::Failed("GitHub didn't accept your token. Check it in Settings, GitHub.".into())
+                }
+                s => web_error(ureq::Error::StatusCode(s)),
+            });
+        }
+        Err(Error::Offline)
+    }
+
+    fn leads_to(&self, url: &str) -> Option<String> {
+        let host = polite::host(url);
+        let _turn = self.polite.turn(host);
+        if self.polite.waits(host).is_some() {
+            return None;
+        }
+        let q = self.web.head(url).config().max_redirects(0).max_redirects_will_error(false);
+        let r = q.http_status_as_error(false).build().call().ok()?;
+        let head = |k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        if let Some(s) = polite::pause(r.status().as_u16(), &head, "", polite::now()) {
+            self.polite.wait_for(host, s);
+        }
+        Some(head("location")).filter(|l| r.status().is_redirection() && !l.is_empty())
+    }
+
+    fn keep_in(&self, dir: std::path::PathBuf) {
+        self.polite.keep_in(dir);
     }
 
     fn api(&self, method: &str, path: &str, body: Option<&serde_json::Value>) -> Result<Reply, Error> {
-        let token = self.github.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let token = lock(&self.github).clone();
         if token.is_empty() {
             return Err(Error::Failed("Connect GitHub first, in Settings.".into()));
         }
+        let host = polite::host(GITHUB);
+        let _turn = self.polite.turn(host);
+        if let Some(s) = self.polite.waits(host) {
+            return Err(polite::busy(host, s, true));
+        }
+        // GitHub doesn't count a question whose answer is still the same.
+        let key = format!("as the person {path}");
+        let old = if method == "GET" { self.polite.last(&key) } else { None };
         let mut q = ureq::http::Request::builder()
             .method(method)
             .uri(format!("{GITHUB}{}", path.trim_start_matches('/')))
@@ -504,18 +583,36 @@ impl Runner for System {
         if body.is_some() {
             q = q.header("content-type", "application/json");
         }
+        if let Some(k) = &old {
+            q = q.header("if-none-match", &k.etag);
+        }
         let text = body.map(|b| b.to_string()).unwrap_or_default();
         let q = q.body(text).map_err(|e| Error::Failed(e.to_string()))?;
         let q = self.web.configure_request(q).http_status_as_error(false).build();
         let mut r = self.web.run(q).map_err(web_error)?;
         let scopes = r.headers().get("x-oauth-scopes").and_then(|v| v.to_str().ok()).map(String::from);
-        let t = r.body_mut().with_config().limit(24 << 20).read_to_string().map_err(web_error)?;
+        let mut status = r.status().as_u16();
+        let heads = r.headers().clone();
+        let head = |k: &str| heads.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        let mut t = r.body_mut().with_config().limit(24 << 20).read_to_string().map_err(web_error)?;
+        if let Some(s) = polite::pause(status, &head, &t, polite::now()) {
+            self.polite.wait_for(host, s);
+            return Err(polite::busy(host, s, true));
+        }
+        match old {
+            Some(k) if status == 304 => (status, t) = (200, k.body),
+            _ if status == 200 && method == "GET" => {
+                self.polite.remember(&key, GITHUB, &head("etag"), &t, false)
+            }
+            _ => {}
+        }
         let body = serde_json::from_str(&t).unwrap_or(serde_json::Value::String(t));
-        Ok(Reply { status: r.status().as_u16(), body, scopes })
+        Ok(Reply { status, body, scopes })
     }
 
     fn github(&self, token: &str) {
-        *self.github.lock().unwrap_or_else(|e| e.into_inner()) = token.into();
+        *lock(&self.github) = token.into();
+        self.polite.forgive(polite::host(GITHUB));
     }
 
     /// A connection that hangs can't be interrupted, so it runs beside this and is left behind on a stop.
@@ -561,7 +658,7 @@ fn fetch(web: &ureq::Agent, url: &str, to: &Path, tell: Tell, stop: &AtomicBool)
     tell(Progress { out: format!("Downloading {from}\n"), ..Default::default() });
     let (mut tries, mut buf) = (0u32, vec![0u8; 128 << 10]);
     loop {
-        let before = done;
+        let (before, mut rest) = (done, 0u64);
         let why = 'one: {
             let mut q = web.get(url);
             if done > 0 {
@@ -570,11 +667,23 @@ fn fetch(web: &ureq::Agent, url: &str, to: &Path, tell: Tell, stop: &AtomicBool)
                     q = q.header("if-range", &tag);
                 }
             }
-            let mut r = match q.call() {
-                Ok(r) => r,
-                // The server is there and says no. Asking again only helps when it is busy.
-                Err(ureq::Error::StatusCode(c)) if c < 500 && c != 429 => {
-                    return Err(web_error(ureq::Error::StatusCode(c)))
+            let mut r = match q.config().http_status_as_error(false).build().call() {
+                Ok(r) if r.status().is_success() => r,
+                Ok(r) => {
+                    let c = r.status().as_u16();
+                    let head =
+                        |k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                    let host = polite::host(url);
+                    match polite::pause(c, &head, "", polite::now()) {
+                        // A short break is worth waiting for. A long one is said, not waited out.
+                        Some(s) if s <= 120 => {
+                            rest = s;
+                            break 'one polite::busy(host, s, false);
+                        }
+                        Some(s) => return Err(polite::busy(host, s, false)),
+                        None if c >= 500 => break 'one web_error(ureq::Error::StatusCode(c)),
+                        None => return Err(web_error(ureq::Error::StatusCode(c))),
+                    }
                 }
                 Err(e) => break 'one web_error(e),
             };
@@ -624,10 +733,20 @@ fn fetch(web: &ureq::Agent, url: &str, to: &Path, tell: Tell, stop: &AtomicBool)
         }
         tell(Progress {
             percent: (all > 0).then_some(shown),
-            step: "The connection dropped. Trying again".into(),
-            out: format!("The connection dropped after {} MB, trying again\n", done >> 20),
+            step: if rest > 0 {
+                "The website wants a short break"
+            } else {
+                "The connection dropped. Trying again"
+            }
+            .into(),
+            out: if rest > 0 {
+                format!("The website wants a break of {rest} s, waiting\n")
+            } else {
+                format!("The connection dropped after {} MB, trying again\n", done >> 20)
+            },
         });
-        let until = Instant::now() + Duration::from_millis(if cfg!(test) { 5 } else { 1000 << tries });
+        let until = Instant::now()
+            + Duration::from_millis(if cfg!(test) { 5 } else { (1000 << tries).max(rest * 1000) });
         while Instant::now() < until {
             if stop.load(Ordering::Relaxed) {
                 return Err(Error::Stopped);

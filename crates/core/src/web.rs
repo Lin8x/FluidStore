@@ -162,9 +162,9 @@ pub fn search(q: &str) -> Vec<Package> {
         .collect()
 }
 
-/// Web apps that FluidStore put on this computer.
-pub fn here(menu: &Menu, saved: &serde_json::Value) -> Vec<Package> {
-    let p = |url: &str, name: &str, icon: String| Package {
+/// A web app someone added.
+pub fn added(url: &str, name: &str, icon: String) -> Package {
+    Package {
         // The icons that come with FluidStore are sharper than what an older version saved.
         icon: match sites().iter().find(|s| s.url == url) {
             Some(s) => package(s).icon,
@@ -182,7 +182,12 @@ pub fn here(menu: &Menu, saved: &serde_json::Value) -> Vec<Package> {
             color: String::new(),
             summary: String::new(),
         })
-    };
+    }
+}
+
+/// Web apps that FluidStore put on this computer.
+pub fn here(menu: &Menu, saved: &serde_json::Value) -> Vec<Package> {
+    let p = added;
     if cfg!(windows) {
         let l = saved.as_array().into_iter().flatten();
         return l
@@ -210,16 +215,21 @@ pub fn clean_name(name: &str, url: &str) -> String {
     }
 }
 
+/// The icon as a PNG: the one the screens hand over, or else the site's own.
+pub fn png(r: &dyn Runner, url: &str, drawn: &str) -> Option<Vec<u8>> {
+    drawn
+        .strip_prefix("data:image/png;base64,")
+        .and_then(|b| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b).ok())
+        .filter(|b| b.len() < 1 << 20 && png_size(b).is_some())
+        .or_else(|| site_icon(r, url))
+}
+
 pub fn add(r: &dyn Runner, url: &str, name: &str, drawn: &str) -> Result<(), Error> {
     let url = check(url)?;
     let name = clean_name(name, &url);
     let (_, cmd) = browser().ok_or_else(|| Error::Failed("Web apps need Chrome, Chromium, Edge, Brave or Vivaldi on this computer. Get one first, then try again.".into()))?;
     let io = |e: std::io::Error| Error::Failed(format!("The web app couldn't be saved: {e}"));
-    let png = drawn
-        .strip_prefix("data:image/png;base64,")
-        .and_then(|b| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b).ok())
-        .filter(|b| b.len() < 1 << 20 && png_size(b).is_some())
-        .or_else(|| site_icon(r, &url));
+    let png = png(r, &url, drawn);
     if cfg!(windows) {
         return add_windows(r, &url, &name, &cmd[0], png);
     }

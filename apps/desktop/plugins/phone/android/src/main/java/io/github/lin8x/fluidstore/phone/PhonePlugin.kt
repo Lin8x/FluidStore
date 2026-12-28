@@ -10,11 +10,14 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -25,6 +28,7 @@ import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -45,37 +49,71 @@ import java.util.concurrent.Executors
 
 @InvokeArg class PathArgs { lateinit var path: String }
 @InvokeArg class IdArgs { lateinit var id: String }
-@InvokeArg class CancelArgs { var path: String = ""; var id: String = "" }
+@InvokeArg class CancelArgs { var path: String = ""; var url: String = ""; var id: String = "" }
+@InvokeArg class SiteArgs { lateinit var url: String; var name: String = ""; var icon: String = "" }
 @InvokeArg class UrlArgs { lateinit var url: String }
 @InvokeArg class SaveArgs { lateinit var name: String; lateinit var text: String }
 @InvokeArg class BarsArgs { lateinit var color: String; var dark: Boolean = true }
 
 /** Android's own installer, app list and file picker, for the Rust side of FluidStore. */
 @TauriPlugin
-class PhonePlugin(private val activity: Activity) : Plugin(activity) {
+class PhonePlugin(private var activity: Activity) : Plugin(activity) {
     private val work = Executors.newFixedThreadPool(3)
     private val pm: PackageManager get() = activity.packageManager
 
     // ---- the window ----
 
+    private var page: WebView? = null
+    private var at: Activity? = null
+    private var colors: BarsArgs? = null
+
     override fun load(webView: WebView) {
-        val filter = IntentFilter(DONE)
-        ContextCompat.registerReceiver(activity, results, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // A new window can come with a new page. Answers must still arrive then, so they belong to the whole app.
+        if (page == null) ContextCompat.registerReceiver(activity.applicationContext, results, IntentFilter(DONE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (page !== webView) at = null
+        page = webView
+        attach(activity)
+    }
+
+    /**
+     * Android makes the window again when the font size, the language or the kind of navigation changes.
+     * The new one knows nothing of what was set up on the old one.
+     */
+    private fun attach(a: Activity) {
+        activity = a
+        if (at === a) return
+        at = a
         // Keep the page clear of the status bar, the navigation bar, cutouts and the keyboard.
-        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, all ->
-            val i = all.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-            (v.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let {
-                it.setMargins(i.left, i.top, i.right, i.bottom)
-                v.layoutParams = it
+        page?.let { w ->
+            ViewCompat.setOnApplyWindowInsetsListener(w) { v, all ->
+                val i = all.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+                (v.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let {
+                    it.setMargins(i.left, i.top, i.right, i.bottom)
+                    v.layoutParams = it
+                }
+                WindowInsetsCompat.CONSUMED
             }
-            WindowInsetsCompat.CONSUMED
+            ViewCompat.requestApplyInsets(w)
         }
+        colors?.let { paint(it) }
         // Back goes back inside FluidStore first, and leaves it on the first page. FS is a const, so it is not on window.
-        (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(object : OnBackPressedCallback(true) {
+        (a as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                webView.evaluateJavascript("FS.phoneBack()") { if (it != "true") activity.moveTaskToBack(true) }
+                val w = page ?: return
+                w.evaluateJavascript("FS.phoneBack()") { if (it != "true") a.moveTaskToBack(true) }
             }
         })
+    }
+
+    private fun paint(a: BarsArgs) {
+        runCatching {
+            activity.window.setBackgroundDrawable(ColorDrawable(Color.parseColor(a.color)))
+            activity.window.decorView.setBackgroundColor(Color.parseColor(a.color))
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+                isAppearanceLightStatusBars = !a.dark
+                isAppearanceLightNavigationBars = !a.dark
+            }
+        }
     }
 
     /** The bars around the page take the color of the theme. */
@@ -83,14 +121,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     fun bars(invoke: Invoke) {
         val a = invoke.parseArgs(BarsArgs::class.java)
         activity.runOnUiThread {
-            runCatching {
-                activity.window.setBackgroundDrawable(ColorDrawable(Color.parseColor(a.color)))
-                activity.window.decorView.setBackgroundColor(Color.parseColor(a.color))
-                WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
-                    isAppearanceLightStatusBars = !a.dark
-                    isAppearanceLightNavigationBars = !a.dark
-                }
-            }
+            colors = a
+            paint(a)
             invoke.resolve(JSObject())
         }
     }
@@ -174,13 +206,14 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun onPause() { front = false; clock.removeCallbacksAndMessages(null) }
 
-    override fun onResume() {
+    override fun onResume(activity: AppCompatActivity) {
+        attach(activity)
         front = true
         for (key in held.keys.toList()) held.remove(key)?.let { show(key, it) }
         // Back from a question that was closed without an answer. A big app can take a while to install.
         for (key in shown.toList()) clock.postDelayed({
-            if (shown.remove(key)) { end(key)?.reject("Android's question was closed without an answer. Try again."); drop(key) }
-        }, PATIENCE)
+            if (shown.remove(key)) { end(key)?.reject(if (key.startsWith(PIN)) "stopped" else "Android's question was closed without an answer. Try again."); drop(key) }
+        }, if (key.startsWith(PIN)) 4_000L else PATIENCE)
     }
 
     private fun show(key: String, ask: Intent) {
@@ -206,7 +239,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun cancel(invoke: Invoke) {
         val a = invoke.parseArgs(CancelArgs::class.java)
-        val key = if (a.path != "") byFile[a.path] else "remove-${a.id}"
+        val key = if (a.path != "") byFile[a.path] else if (a.url != "") PIN + a.url else "remove-${a.id}"
         if (key != null) { end(key)?.reject("stopped"); drop(key) }
         invoke.resolve(JSObject())
     }
@@ -328,6 +361,69 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    // ---- web apps ----
+
+    private val home: ShortcutManager? get() = activity.getSystemService(ShortcutManager::class.java)
+
+    /** The browser web apps open in, the web apps that have an icon, and whether this home screen takes icons. */
+    @Command
+    fun sites(invoke: Invoke) {
+        val l = JSArray()
+        runCatching { home?.pinnedShortcuts?.filter { it.isEnabled && it.id.startsWith("web:") }?.forEach { l.put(it.id.removePrefix("web:")) } }
+        val b = Sites.browser(activity)
+        val name = b?.let { runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.getOrNull() } ?: if (Sites.any(activity)) "your browser" else ""
+        invoke.resolve(JSObject().put("pinned", l).put("browser", name).put("icons", runCatching { home?.isRequestPinShortcutSupported }.getOrNull() == true))
+    }
+
+    /** Android asks where the icon goes. It says when it was added, but not when someone declines. */
+    @Command
+    fun pin(invoke: Invoke) {
+        val a = invoke.parseArgs(SiteArgs::class.java)
+        val key = PIN + a.url
+        work.execute {
+            try {
+                val h = home!!
+                val s = ShortcutInfo.Builder(activity, Sites.id(a.url)).setShortLabel(a.name).setLongLabel(a.name)
+                    .setIcon(Icon.createWithAdaptiveBitmap(Sites.picture(a.icon, a.name))).setIntent(Sites.intent(activity, a.url, a.name)).build()
+                if (h.pinnedShortcuts.any { it.id == s.id }) {
+                    // Its icon is still there from before. It only has to work again.
+                    h.enableShortcuts(listOf(s.id)); h.updateShortcuts(listOf(s))
+                    return@execute invoke.resolve(JSObject())
+                }
+                waiting[key] = invoke
+                val done = Intent(DONE).setPackage(activity.packageName).putExtra(KEY, key).putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_SUCCESS)
+                val tell = PendingIntent.getBroadcast(activity, key.hashCode(), done, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                shown.add(key)
+                activity.runOnUiThread {
+                    try { if (!h.requestPinShortcut(s, tell.intentSender)) end(key)?.reject("Your home screen doesn't take new icons from apps.") }
+                    catch (e: Exception) { end(key)?.reject("Android couldn't show its question. Try again.") }
+                }
+            } catch (e: Exception) {
+                end(key)
+                invoke.reject(e.message ?: "The icon couldn't be added.")
+            }
+        }
+    }
+
+    /** No app may take an icon off the home screen. It turns gray and says why, until someone drags it away. */
+    @Command
+    fun unpin(invoke: Invoke) {
+        val url = invoke.parseArgs(SiteArgs::class.java).url
+        val there = runCatching {
+            val h = home!!
+            h.pinnedShortcuts.any { it.id == Sites.id(url) }.also { if (it) h.disableShortcuts(listOf(Sites.id(url)), "You removed this in FluidStore. Drag the icon away.") }
+        }.getOrDefault(false)
+        invoke.resolve(JSObject().put("value", there))
+    }
+
+    @Command
+    fun site(invoke: Invoke) {
+        val a = invoke.parseArgs(SiteArgs::class.java)
+        if (!Sites.any(activity)) return invoke.reject("This phone has no browser. Get one first, then try again.")
+        activity.startActivity(Sites.intent(activity, a.url, a.name))
+        invoke.resolve(JSObject())
+    }
+
     // ---- files the person picks ----
 
     @Command
@@ -373,6 +469,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     companion object {
         private const val DONE = "io.github.lin8x.fluidstore.INSTALL_RESULT"
         private const val KEY = "fluidstore.key"
+        private const val PIN = "pin-"
         private const val PATIENCE = 120_000L
     }
 }

@@ -22,7 +22,35 @@ pub struct Installed {
     pub opens: bool,
 }
 
+/// What Android says about web apps.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Sites {
+    /// The browser they open in. Empty when there is none.
+    pub browser: String,
+    /// The addresses that have an icon on the home screen.
+    pub pinned: Vec<String>,
+    /// Whether this home screen takes icons. A television's may not.
+    pub icons: bool,
+}
+
+/// Web apps that were added here, unless someone dragged their icon away.
+pub fn web(s: &Sites, saved: &Value) -> Vec<Package> {
+    let l = saved.as_array().into_iter().flatten();
+    l.filter_map(|x| Some((x["web"].as_str()?, x["name"].as_str()?, x["pinned"] == true)))
+        .filter(|(u, _, pinned)| !pinned || s.pinned.iter().any(|p| p == u))
+        .map(|(u, n, _)| crate::web::added(u, n, String::new()))
+        .collect()
+}
+
 pub trait Phone: Send + Sync {
+    fn sites(&self) -> Result<Sites, Error>;
+    /// Asks the person to put a web app on the home screen. `icon` is a PNG as a data: address.
+    fn pin(&self, url: &str, name: &str, icon: &str, stop: &AtomicBool) -> Result<(), Error>;
+    /// Switches a web app's icon off. Says whether there was one: only the person can drag it away.
+    fn unpin(&self, url: &str) -> Result<bool, Error>;
+    /// Opens a web app in a window of its own.
+    fn site(&self, url: &str, name: &str) -> Result<(), Error>;
     /// Android's own version, such as 34.
     fn sdk(&self) -> u32;
     fn list(&self) -> Result<Vec<Installed>, Error>;

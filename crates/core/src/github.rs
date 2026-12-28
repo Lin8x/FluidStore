@@ -35,8 +35,43 @@ pub fn repo(text: &str) -> Option<String> {
     (ok(o) && ok(n)).then(|| format!("{o}/{n}"))
 }
 
+/// The newest release. GitHub counts questions to its interface, 60 an hour without an account, but not
+/// visits to its pages. So a page says which version is the newest, and the interface is only asked about
+/// versions that are new here. When it wants a break, the page with the files does too.
 pub fn latest(r: &dyn Runner, repo: &str) -> Result<Release, Error> {
+    let to = r.leads_to(&format!("https://github.com/{repo}/releases/latest"));
+    if let Some((home, tag)) = to.as_deref().and_then(tagged) {
+        let api = format!("https://api.github.com/repos/{home}/releases/tags/{tag}");
+        return r.fetch(&api, None).and_then(|t| read_release(&t)).or_else(|e| {
+            let page = r.fetch(&format!("https://github.com/{home}/releases/expanded_assets/{tag}"), None);
+            page.ok().and_then(|t| read_page(&t, &home, &tag)).ok_or(e)
+        });
+    }
     read_release(&r.fetch(&format!("https://api.github.com/repos/{repo}/releases/latest"), None)?)
+}
+
+/// "https://github.com/owner/name/releases/tag/v1" to "owner/name" and "v1".
+fn tagged(url: &str) -> Option<(String, String)> {
+    let (home, tag) = url.strip_prefix("https://github.com/")?.split_once("/releases/tag/")?;
+    let ok = !tag.is_empty() && tag.chars().all(|c| c.is_ascii_alphanumeric() || "-._+~%".contains(c));
+    (ok && repo(home)? == home).then(|| (home.to_string(), tag.to_string()))
+}
+
+/// The files of a release from GitHub's own page, each with the hash GitHub shows next to it.
+fn read_page(page: &str, home: &str, tag: &str) -> Option<Release> {
+    let at = format!("/{home}/releases/download/{tag}/");
+    let link = format!("href=\"{at}");
+    let l = page.split(&link).skip(1).filter_map(|t| {
+        let name = t.split('"').next()?.to_string();
+        let ok = !name.is_empty() && !name.contains(['/', '<', '&', '%']);
+        let sha256 = t.split("sha256:").nth(1).and_then(|h| h.get(..64)).unwrap_or("").to_lowercase();
+        // Without a hash there would be nothing to check the file against.
+        let known = sha256.len() == 64 && sha256.chars().all(|c| c.is_ascii_hexdigit());
+        (ok && known).then(|| Asset { url: format!("https://github.com{at}{name}"), name, size: 0, sha256 })
+    });
+    let files: Vec<Asset> = l.collect();
+    let version = tag.trim_start_matches('v').to_string();
+    (!files.is_empty()).then(|| Release { version, notes: String::new(), files })
 }
 
 /// One older release, by its version.
@@ -354,6 +389,24 @@ mod tests {
     use super::*;
 
     #[cfg(unix)]
+    #[test]
+    fn the_newest_version_comes_from_a_page_that_is_not_counted() {
+        let t = |u: &str| tagged(u).map(|(h, t)| format!("{h} {t}"));
+        assert_eq!(t("https://github.com/a/b/releases/tag/v1.2").as_deref(), Some("a/b v1.2"));
+        assert_eq!(t("https://github.com/a/b/releases"), None);
+        assert_eq!(t("https://evil.org/a/b/releases/tag/v1"), None);
+        assert_eq!(t("https://github.com/a/b/releases/tag/v1/../../x"), None);
+        let h = "ab".repeat(32);
+        let page = format!(
+            "<a href=\"/a/b/releases/download/v1.2/x.AppImage\">x</a><span>sha256:{h}</span><a href=\"/a/b/releases/download/v1.2/old.zip\">no hash</a><a href=\"/a/b/archive/v1.2.zip\">"
+        );
+        let r = read_page(&page, "a/b", "v1.2").unwrap();
+        assert_eq!((r.version.as_str(), r.files.len()), ("1.2", 1), "a file without a hash is left out");
+        assert_eq!(r.files[0].url, "https://github.com/a/b/releases/download/v1.2/x.AppImage");
+        assert_eq!(r.files[0].sha256, h);
+        assert!(read_page("<html>", "a/b", "v1").is_none());
+    }
+
     #[test]
     fn says_which_folder_is_closed() {
         use std::os::unix::fs::PermissionsExt;

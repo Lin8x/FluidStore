@@ -21,7 +21,8 @@ jobs:
     needs: build
     strategy:
       fail-fast: false
-      matrix: { api: [29, 35, 36] }
+      # The images with Google's parts have Chrome, which web apps need. Android 10 only has one thing to check.
+      matrix: { api: [29, 35, 36], include: [{ api: 29, image: default }, { api: 35, image: default }, { api: 36, image: google_apis }] }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -38,7 +39,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: default
+          target: ${{ matrix.image }}
           arch: x86_64
           profile: pixel_7
           cores: 4

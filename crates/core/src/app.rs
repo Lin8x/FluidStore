@@ -74,6 +74,9 @@ impl App {
             // CI machines share their address, so GitHub's limit for strangers is often used up there.
             runner.github(t.trim());
         }
+        if let Some(c) = &cache {
+            runner.keep_in(c.join("answers"));
+        }
         App {
             runner,
             dirs,
@@ -97,7 +100,7 @@ impl App {
     pub fn call(&self, cmd: &str, a: &Value) -> Result<Value, Error> {
         match cmd {
             "about" => Ok(
-                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "browser": web::browser().map(|b| b.0), "desktop": addons::desktop(&*self.runner), "background": auto::possible(&*self.runner), "restart": cfg!(target_os = "linux") && std::path::Path::new("/run/reboot-required").exists() }),
+                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "browser": self.browser(), "desktop": addons::desktop(&*self.runner), "background": auto::possible(&*self.runner), "restart": cfg!(target_os = "linux") && std::path::Path::new("/run/reboot-required").exists() }),
             ),
             "sources" => Ok(self.sources()),
             "installed" => Ok(self.installed(a)),
@@ -382,7 +385,10 @@ impl App {
         if self.phone.is_none() {
             l.extend(self.links_here().into_iter().map(|x| x.0));
         }
-        l.extend(web::here(&Menu::read(&self.dirs), &self.store.get("links")));
+        l.extend(match &self.phone {
+            Some(p) => p.sites().map_or(vec![], |s| phone::web(&s, &self.store.get("links"))),
+            None => web::here(&Menu::read(&self.dirs), &self.store.get("links")),
+        });
         l.extend(self.androids());
         l.extend(addons::here(&self.store.get("links")));
         if let Some(p) = &self.phone {
@@ -591,7 +597,7 @@ impl App {
         if src == "web" {
             let u = web::check(id)?;
             return Ok(
-                json!({ "text": format!("Opens {} in a window of its own, with its own icon in your app menu. It's the website itself, so there is nothing to update, and you sign in like in a browser.", web::host(&u)), "home": u }),
+                json!({ "text": format!("Opens {} in a window of its own, with its own icon {}. It's the website itself, so there is nothing to update, and you sign in like in a browser.", web::host(&u), if self.phone.is_some() { "on your home screen" } else { "in your app menu" }), "home": u }),
             );
         }
         if src == "kde" || src == "gnome" {
@@ -816,7 +822,7 @@ impl App {
         let stop = Arc::new(AtomicBool::new(false));
         self.stops.lock().unwrap().insert(job.clone(), stop.clone());
         // Android shows one question at a time, so on a phone everything takes turns.
-        let lane = if self.phone.is_some() && src != "web" {
+        let lane = if self.phone.is_some() {
             "android".into()
         } else if own_source(&src) && !fdroid::is(&src) {
             format!("{src}:{id}")
@@ -846,7 +852,7 @@ impl App {
             } else if src == "self" {
                 self.itself(text(a, "to"), tell, &stop)
             } else if src == "web" {
-                self.website(a)
+                self.website(a, &stop)
             } else if src == "kde" || src == "gnome" {
                 self.addon(a, tell, &stop)
             } else if fdroid::is(&src) {
@@ -1435,26 +1441,47 @@ impl App {
         Ok(())
     }
 
-    fn website(&self, a: &Value) -> Result<Value, Error> {
+    /// The browser web apps open in, if there is one.
+    fn browser(&self) -> Option<String> {
+        match &self.phone {
+            Some(p) => p.sites().ok().map(|s| s.browser).filter(|b| !b.is_empty()),
+            None => web::browser().map(|b| b.0.to_string()),
+        }
+    }
+
+    fn website(&self, a: &Value, stop: &AtomicBool) -> Result<Value, Error> {
         let id = web::check(text(a, "id"))?;
         let known = web::sites().iter().find(|s| s.url == id).map_or("", |s| &s.name);
         // Someone who only typed the address gets the site's own name.
         let name = Some(text(a, "name")).filter(|n| !n.is_empty() && !n.contains("://")).unwrap_or(known);
-        match text(a, "action") {
-            "install" => web::add(&*self.runner, &id, name, text(a, "icon"))?,
-            "remove" => web::remove(&Menu::read(&self.dirs), &id, name)?,
+        let clean = web::clean_name(name, &id);
+        let (mut pinned, mut left) = (false, false);
+        match (text(a, "action"), &self.phone) {
+            ("install", Some(p)) => {
+                pinned = p.sites()?.icons;
+                if pinned {
+                    let b = web::png(&*self.runner, &id, text(a, "icon"));
+                    let b = b.map(|b| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b));
+                    let icon = b.map_or(String::new(), |b| format!("data:image/png;base64,{b}"));
+                    p.pin(&id, &clean, &icon, stop)?;
+                }
+            }
+            ("remove", Some(p)) => left = p.unpin(&id)?,
+            ("install", _) => web::add(&*self.runner, &id, name, text(a, "icon"))?,
+            ("remove", _) => web::remove(&Menu::read(&self.dirs), &id, name)?,
             _ => return Err(Error::Unsupported),
         }
-        // Windows shortcuts can't say which site they belong to, so that is written down.
+        // Icons on Windows and Android can't say which site they belong to, so that is written down.
         let _ = self.store.change("links", |l| {
-            if let Some(l) = l.as_array_mut().filter(|_| cfg!(windows)) {
+            if let Some(l) = l.as_array_mut().filter(|_| cfg!(windows) || self.phone.is_some()) {
                 l.retain(|x| x["web"] != id.as_str());
                 if text(a, "action") == "install" {
-                    l.push(json!({ "web": id, "name": web::clean_name(name, &id) }));
+                    l.push(json!({ "web": id, "name": clean, "pinned": pinned }));
                 }
             }
         });
-        Ok(Value::Null)
+        // `left` says that a gray icon stays on the home screen.
+        Ok(if left { json!({ "left": true }) } else { Value::Null })
     }
 
     /// Installs, updates or removes an app that comes straight from its releases.
@@ -1536,6 +1563,9 @@ impl App {
     fn open(&self, a: &Value) -> Result<Value, Error> {
         let (src, id, name) = (text(a, "source"), text(a, "id"), text(a, "name"));
         if let Some(p) = &self.phone {
+            if src == "web" {
+                return p.site(&web::check(id)?, name).map(|_| Value::Null);
+            }
             return p.open(&self.package_name(src, id)?).map(|_| Value::Null);
         }
         if cfg!(windows) {
@@ -1925,6 +1955,24 @@ mod tests {
             self.0.lock().unwrap().push(format!("open {id}"));
             Ok(())
         }
+        fn sites(&self) -> Result<phone::Sites, Error> {
+            let l = self.0.lock().unwrap();
+            let pinned = l.iter().filter_map(|x| x.strip_prefix("pin ").map(String::from)).collect();
+            Ok(phone::Sites { browser: "Vanadium".into(), pinned, icons: true })
+        }
+        fn pin(&self, u: &str, name: &str, icon: &str, _: &AtomicBool) -> Result<(), Error> {
+            assert!(name == "Example" && icon.is_empty(), "a drawing isn't a picture Android takes");
+            self.0.lock().unwrap().push(format!("pin {u}"));
+            Ok(())
+        }
+        fn unpin(&self, u: &str) -> Result<bool, Error> {
+            self.0.lock().unwrap().retain(|x| x != &format!("pin {u}"));
+            Ok(true)
+        }
+        fn site(&self, u: &str, name: &str) -> Result<(), Error> {
+            self.0.lock().unwrap().push(format!("site {u} {name}"));
+            Ok(())
+        }
         fn view(&self, u: &str) -> Result<(), Error> {
             self.0.lock().unwrap().push(u.into());
             Ok(())
@@ -1955,6 +2003,22 @@ mod tests {
         a.job(&json!({ "source": "link", "action": "remove", "id": "someone/lantern" }), &mut |_| {})
             .unwrap();
         a.call("play_open", &json!({ "q": "a b&c" })).unwrap();
+        // A web app gets an icon, is listed while the icon is there, and goes when it is dragged away.
+        assert_eq!(a.call("about", &json!({})).unwrap()["browser"], "Vanadium");
+        let w = |what: &str| json!({ "source": "web", "action": what, "id": "https://example.org/", "name": "Example", "icon": "<svg/>" });
+        let web = || {
+            let l = a.call("installed", &json!({})).unwrap();
+            l["packages"].as_array().unwrap().iter().filter(|p| p["source"] == "web").count()
+        };
+        a.job(&w("install"), &mut |_| {}).unwrap();
+        assert_eq!(web(), 1);
+        a.call("open", &w("")).unwrap();
+        let mut held = std::mem::take(&mut *log.lock().unwrap());
+        assert_eq!(held.pop().as_deref(), Some("site https://example.org/ Example"));
+        assert_eq!(web(), 0, "without its icon it isn't there");
+        *log.lock().unwrap() = held;
+        assert_eq!(a.job(&w("remove"), &mut |_| {}).unwrap()["left"], true);
+        assert_eq!(web(), 0);
         assert_eq!(
             *log.lock().unwrap(),
             [

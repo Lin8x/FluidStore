@@ -1,6 +1,6 @@
 //! Android's side of FluidStore. Everything here ends up in `PhonePlugin.kt`.
 #![cfg(target_os = "android")]
-use fluidstore_core::phone::{Installed, Phone};
+use fluidstore_core::phone::{Installed, Phone, Sites};
 use fluidstore_core::source::Error;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -112,6 +112,18 @@ impl<R: Runtime> Phone for Android<R> {
     }
     fn open(&self, id: &str) -> Result<(), Error> {
         self.ask::<Value>("open", json!({ "id": id })).map(|_| ())
+    }
+    fn sites(&self) -> Result<Sites, Error> {
+        self.ask("sites", json!({}))
+    }
+    fn pin(&self, url: &str, name: &str, icon: &str, stop: &AtomicBool) -> Result<(), Error> {
+        self.wait::<Value>("pin", json!({ "url": url, "name": name, "icon": icon }), stop).map(|_| ())
+    }
+    fn unpin(&self, url: &str) -> Result<bool, Error> {
+        self.ask::<Yes>("unpin", json!({ "url": url })).map(|v| v.value)
+    }
+    fn site(&self, url: &str, name: &str) -> Result<(), Error> {
+        self.ask::<Value>("site", json!({ "url": url, "name": name })).map(|_| ())
     }
     fn view(&self, url: &str) -> Result<(), Error> {
         self.ask::<Value>("view", json!({ "url": url })).map(|_| ())

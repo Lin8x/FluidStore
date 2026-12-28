@@ -32,7 +32,7 @@ if [ "$uninstall" = 1 ]; then
 fi
 command -v curl >/dev/null 2>&1 || die "curl is required"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT INT TERM
-[ -n "$version" ] || version="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n1)"
+[ -n "$version" ] || version="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed -n 's|.*/releases/tag/v\{0,1\}||p')"
 [ -n "$version" ] || die "Couldn't find the newest release"
 file="fluidstore-cli-linux-$arch"; base="https://github.com/$REPO/releases/download/v$version"
 say "Downloading FluidStore $version"

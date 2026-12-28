@@ -10,4 +10,12 @@
     <!-- Works on TVs too, which have no touch screen -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
+    <application>
+        <!-- Web apps: one opens them from their icon, the other is the bottom of their own window -->
+        <activity android:name=".SiteOpener" android:exported="false" android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="io.github.lin8x.fluidstore.opener" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".SiteActivity" android:exported="false" android:taskAffinity="io.github.lin8x.fluidstore.site"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
 </manifest>
