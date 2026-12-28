@@ -107,6 +107,14 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
         })
     }
 
+    /** The page of a window that is made again would run on unseen, next to the new one. */
+    override fun onDestroy(activity: AppCompatActivity) {
+        if (!activity.isChangingConfigurations) return
+        val w = page(activity.findViewById(android.R.id.content)) ?: return
+        (w.parent as? ViewGroup)?.removeView(w)
+        w.destroy()
+    }
+
     /** Another font size changes the text right away, and the person stays where they were. */
     override fun onConfigurationChanged(newConfig: Configuration) {
         page(activity.findViewById(android.R.id.content))?.settings?.textZoom = (newConfig.fontScale * 100).roundToInt()
