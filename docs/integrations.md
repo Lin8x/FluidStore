@@ -104,7 +104,7 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
 | Android apps on Linux | Linux | Free Android apps from F-Droid and IzzyOnDroid, in Android next to Linux (Waydroid). | New. Setting up, installing and opening worked with real Waydroid. Updating isn't confirmed, and removing may need a click inside Android |
-| Web apps | Linux, Windows, Android | Turn any website into an app with its own window and icon. | Works on Linux and Windows with Chrome, Chromium, Edge, Brave or Vivaldi |
+| Web apps | Linux, Windows, Android | Turn any website into an app with its own window and icon. | Works on Linux and Windows with Chrome, Chromium, Edge, Brave or Vivaldi. On Android with the browser you use, tried in an emulator only |
 
 ## Containers and servers
 
@@ -121,6 +121,23 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 | Files on this device | Linux, Windows, Android | Open a .deb, .rpm, .flatpakref, .AppImage, .snap, .apk, .xapk, .msi, .exe or .zip and it installs from here. | Planned |
 | Your own catalog | Linux, Windows, Android, Server | Point FluidStore at any JSON feed or web API and match its fields. | Catalog files and links work. Matching other feeds is planned |
 | Plugins | Linux, Windows, Android, Server | Community sources that run in a sandbox and ask before they do anything. | Planned |
+
+## Publishing your own apps
+
+The other direction: the Publish page sends an app you make to stores. It starts from a release on GitHub, and GitHub does the work.
+
+| Store | For | Needs | How it goes |
+|---|---|---|---|
+| Snap Store | Linux | An AppImage or .deb, an Ubuntu account, and a key made on Linux | Sent for you |
+| AUR | Arch Linux | An AppImage or .deb, and an AUR account | Sent for you |
+| WinGet | Windows | An .exe or .msi, and a GitHub key that may open requests | Sent for you, then Microsoft checks it |
+| Chocolatey | Windows | An .exe or .msi, and a Chocolatey key | Sent for you, then their people check it |
+| Your own Android store | Android | A signed .apk | An F-Droid style repository on your GitHub Pages. Nobody has to approve it |
+| Google Play | Android | An .aab, a paid developer account, and the first upload by hand | Sent for you after that. Not tried with a real account yet |
+| KDE Store | Plasma | A .plasmoid | You upload it, FluidStore shows how |
+| IzzyOnDroid | Android | An open source app that wasn't made with AI | You ask them once, then they pick up new versions |
+| F-Droid | Android | An open source app | You ask them once, then they build new versions |
+| Flathub | Linux | A Flatpak you wrote yourself | By hand. Its rules don't allow packaging files made with AI |
 
 ## What can't be done
 

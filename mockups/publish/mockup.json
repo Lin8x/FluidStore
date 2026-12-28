@@ -14,6 +14,7 @@
     "Draft 1, 2026-12-27. Dan: \"if possible, allow publishing your apps to stores or platforms SUPER easy and automated\". Snap Store, WinGet and AUR by themselves, KDE Store with a helper, Flathub by hand because of its AI rules.",
     "Draft 2 to 5, 2026-12-27: stores first, keys and files edited in the app, a clear status with links for each store, a step-by-step guide in plain words, plain checkmarks. The website drawings and the Ubuntu sign-in still have to be checked against the real ones.",
     "Draft 6, 2026-12-27: stores grouped by Linux, Windows and Android. Android has your own store (an F-Droid style repository on GitHub Pages), Google Play, IzzyOnDroid and F-Droid. Publishing runs on GitHub, so it can be set up from any device; Ubuntu's sign-in tool needs Linux.",
+    "Built 2026-12-27 after Dan wrote \"Release\", read as a yes but not confirmed. Different from the draft: everything runs on GitHub, connecting GitHub is a step of the guide, the Snap Store has a step to reserve the name and its key is made with two copied commands on Linux, Google Play needs the first upload by hand, your own Android store lives in a project of its own, IzzyOnDroid opens their guide, and a key only says Saved.",
     "styles.css, glyphs.js, themes.js and art.js are copies. page.js and page.css are new."
   ]
 }

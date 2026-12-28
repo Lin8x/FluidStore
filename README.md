@@ -31,7 +31,7 @@ Find, install, update and manage apps from every source your computer can use.<b
 * **Update it all together:** apps, system packages, firmware and your Fluid apps.
 * **Manage what you have:** hold a version, change what a Flatpak may reach, remove one app or many.
 * **Opens your apps too,** including all the Fluid apps, and gets the ones you're missing from their signed releases.
-* **Web apps:** YouTube, Instagram, Gmail and 70 more, or any website, in a window of their own. They need Chrome, Chromium, Edge, Brave or Vivaldi, and FluidStore gets you one if there is none.
+* **Web apps:** YouTube, Instagram, Gmail and 70 more, or any website, in a window of their own. On Linux and Windows they need Chrome, Chromium, Edge, Brave or Vivaldi, and FluidStore gets you one if there is none. On Android they get an icon on your home screen and open in the browser you already use.
 * **Android apps on Linux (new, lightly tested):** apps from F-Droid, IzzyOnDroid and more than a dozen other repositories through Waydroid, or Google Play inside it. FluidStore sets it up on Ubuntu and Debian. On X11 they open in one window. NVIDIA cards aren't supported by Waydroid.
 * **Command line tools:** 90 well-known ones by category, with the command to type.
 * **Made for your desktop:** themes, widgets, icons and wallpapers from the KDE Store on Plasma, and extensions on GNOME.
@@ -40,6 +40,7 @@ Find, install, update and manage apps from every source your computer can use.<b
 * **Your colors:** 16 themes, and every color can be changed.
 * **Something went wrong?** Settings, About and updates, Log has a Copy button.
 * **Add your own:** follow a GitHub project, add a Flatpak remote, or make a catalog of apps to share.
+* **Publish your own apps (new):** a step-by-step guide sends an app you make to the Snap Store, AUR, WinGet, Chocolatey or an Android store of your own. Each package is tried first, and new releases can go out by themselves. [What each store needs](docs/integrations.md#publishing-your-own-apps).
 * **Fits any window,** from phone-sized to ultrawide, with light, dark and true black, large text and full keyboard use.
 
 | An app's page | Updates |
@@ -124,7 +125,7 @@ Releases are signed with this OpenPGP key: `DC66 0D81 75B8 6457 4B3F 02AC 82E2 9
 
 ## Privacy
 
-No account, no telemetry. FluidStore talks to flathub.org for the catalog (it sees what you search for), to github.com for Fluid apps, projects you add and its own updates, and your package managers talk to their own servers as always. When a change needs an administrator, your system asks. FluidStore never sees the password.
+No account, no telemetry. FluidStore talks to flathub.org for the catalog (it sees what you search for), to github.com for Fluid apps, projects you add, apps you publish and its own updates, and your package managers talk to their own servers as always. When a change needs an administrator, your system asks. FluidStore never sees the password. Keys for publishing are locked on your device so that only your project on GitHub can use them.
 
 ## Building from source
 

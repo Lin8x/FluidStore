@@ -43,7 +43,7 @@
     const o = S.outs[e.job]; if (o) { o.state = e.state; o.why = e.why || ""; if (e.state === "done" && was !== S.upd) o.name += `, ${was.length - S.upd.length} update${was.length - S.upd.length === 1 ? "" : "s"}`; }
     if (e.state === "failed") { if (c && !j.all) S.fail[c.key] = e.why; if (j.all || !c) S.updFail = e.why; toast(`${j.name}: ${e.why}`, Object.assign(() => A.log(), { label: "Log" })); }
     if (e.state === "stopped") toast("Stopped");
-    if (e.state === "done" && c && !j.ids) { settle(j, c, e.result); if (j.action === "install") { S.pop = c.key; setTimeout(() => (S.pop = ""), 700); } }
+    if (e.result?.left) S.left = 1; if (e.state === "done" && c && !j.ids) { settle(j, c, e.result); if (j.action === "install") { S.pop = c.key; setTimeout(() => (S.pop = ""), 700); } }
     waiting[e.job]?.(e.state); delete waiting[e.job]; later(); render(1);
   }
   /** Shows the result right away. The full look through every source follows a moment later. */
@@ -88,6 +88,7 @@
   let on_ = 0; async function ofStore() { const n = ++on_, src_ = S.f.src, g_ = S.f.g || ""; if (!src_) return; const d = await call("android", { src: src_, group: g_ }).catch(() => null); if (n !== on_ || !d) return; S.droidof = { key: src_ + "|" + g_, l: (d.groups[0]?.apps || []).map(card) }; render(1); }
   let dn = 0; async function droidFind(q) { const n = ++dn, d = await call("android", { q }).catch(() => null); if (n !== dn || !d) return; S.droidq = { q, l: (d.groups[0]?.apps || []).map(card) }; if (["android", "apps", "games"].includes(cur().v)) render(1); }
   async function loadFor(e) {
+    if (FS.arrive?.[e.v]) return FS.arrive[e.v](e);
     if (e.v === "android") { const had = S.droid; await FS.loadDroid(); if (cur().v === "android") render(1); if (S.droid?.ready && !S.droid.apps && !had?.asked && !FS.phone()) { S.droid.asked = 1; A.droidlist(); } }
     if (FS.phone() && e.v === "games" && S.droid?.groups.length && !S.droid.groups.find((x) => x.group === "Games")?.full) return FS.loadDroid("Games").then(() => cur().v === "games" && render(1));
     if (FS.phone() && e.v === "apps") return;
@@ -224,7 +225,7 @@ let bt; const theme = (soft) => {
     stop: (id) => { const j = S.jobs[id]; if (!j || j.stopping) return; if (j.wait) return over({ job: id, state: "stopped" }); j.stopping = 1; j.percent = null; j.step = "Stopping"; call("stop", { job: id }); render(1); },
     permitgo: async () => { S.set.resume = { t: Date.now(), l: Object.values(S.jobs).filter((j) => j.wait).map((j) => j.wait) }; FS.save(); let on = false; try { on = await call("allow_install"); } catch (e) { S.permitWhy = String(e); } if (on) { S.sheet = null; permitted(true); } else { S.permitOff = 1; delete S.set.resume; FS.save(); } render(1); }, choose: (v) => { const [k, to] = v.split("|"), c = REG[k], o = own(c), p = c.from.find((x) => keyOf(x) === to); if (o && keyOf(o) === to) return A.close(); if (o) { S.sheet = `swap:${v}`; return render(1); } S.sheet = null; render(1); run("install", p, c); },
     swapgo: async (v) => { const [k, to] = v.split("|"), c = REG[k], o = own(c), p = c.from.find((x) => keyOf(x) === to); S.sheet = null; render(1); if (await run("install", p, c) === "done" && await run("remove", o, c) === "done") toast(`${c.name} now comes from ${src(p.source).name}`); },
-    remove: (k) => { const p = S.instMap[k], c = REG[k] || card(p), purge = !!S.f.purge; S.sheet = null; S.f.purge = 0; if (cur().v === "manage") S.stack.pop(); render(1); run("remove", p, c, { purge }).then((r) => r === "done" && toast(`${p.name} was removed`, purge ? null : () => run("install", p, c))); },
+    remove: (k) => { const p = S.instMap[k], c = REG[k] || card(p), purge = !!S.f.purge; S.sheet = null; S.f.purge = 0; if (cur().v === "manage") S.stack.pop(); render(1); run("remove", p, c, { purge }).then((r) => r === "done" && toast(`${p.name} was removed${S.left ? (S.left = 0, ". Now drag its gray icon off your home screen") : ""}`, purge ? null : () => run("install", p, c))); },
     updall: () => {
       S.sheet = null; if (!S.upd?.length) return toast("Everything is current"); if (cur().v !== "updates") go({ v: "updates" }); updates(S.upd); render(1);
     },
@@ -256,7 +257,7 @@ let bt; const theme = (soft) => {
     sec: (id) => { S.sec = id; render(1); if (id === "github") github(); }, gosec: (id) => { go({ v: "settings" }); A.sec(id); }, theme: pickTheme, accent: (c) => { S.set.accent = c; FS.save(); theme(1); }, tog: (k) => { S.set[k] = !S.set[k]; FS.save(); render(1); }, purge: () => { S.f.purge = !S.f.purge; render(1); },
     icon: async (v) => { S.set.icon = v; FS.save(); render(1); try { await invoke("set_window_icon", { png: v === "default" ? "" : await draws(v) }); } catch (e) { oops(e); } }, url: (u) => invoke("open_url", { url: u }).catch(oops), selfcheck: async () => { await selfCheck(); render(1); }, selfupd: async () => { if (S.selfBusy) return; S.selfBusy = 1; S.selfWhy = ""; render(1); try { await invoke("update_install", { channel: "stable" }); } catch (e) { S.selfWhy = String(e); oops(e); } S.selfBusy = 0; render(1); }, genuine: async () => { S.genuine = (await invoke("self_verify").catch(() => ({}))).status || "unknown"; render(1); },
     diag: async () => { const i = await invoke("install_info").catch(() => ({})); const t = JSON.stringify({ version: S.about.version, os: S.about.os, arch: S.about.arch, install: i.method, window: `${innerWidth}x${innerHeight}`, sources: active(), installed: S.inst?.length, updates: S.upd?.length, catalogs: S.cats.length, problems: S.problems.map((p) => p.name) }, null, 2); try { await navigator.clipboard.writeText(t); toast("Diagnostics copied"); } catch { toast("Couldn't reach the clipboard"); } }, report: () => A.url(`https://github.com/Lin8x/FluidStore/issues/new?template=bug.yml&title=&platform=${S.about.os === "windows" ? "Windows" : "Linux"}`),
-    reset: () => { const o = { ...S.set }; Object.assign(S.set, FS.FRESH()); if (o.bg) schedule(); invoke("set_window_icon", { png: "" }).catch(() => {}); theme(1); FS.save(); render(1); toast("Settings reset", () => { Object.assign(S.set, o); if (o.bg) schedule(); theme(1); FS.save(); render(1); }); }, erase: async () => { if ($("#er").value !== "ERASE") return $("#er").focus(); for (const [k, v] of [["settings", {}], ["history", []], ["catalogs", []], ["repos", []]]) await call("save", { key: k, value: v }); await call("github", { do: "out" }).catch(() => {}); await call("schedule", { on: false, every: 24 }).catch(() => {}); invoke("set_window_icon", { png: "" }).catch(() => {}); location.reload(); },
+    reset: () => { const o = { ...S.set }; Object.assign(S.set, FS.FRESH()); if (o.bg) schedule(); invoke("set_window_icon", { png: "" }).catch(() => {}); theme(1); FS.save(); render(1); toast("Settings reset", () => { Object.assign(S.set, o); if (o.bg) schedule(); theme(1); FS.save(); render(1); }); }, erase: async () => { if ($("#er").value !== "ERASE") return $("#er").focus(); for (const [k, v] of [["settings", {}], ["history", []], ["catalogs", []], ["repos", []], ["publish", []]]) await call("save", { key: k, value: v }); await call("github", { do: "out" }).catch(() => {}); await call("schedule", { on: false, every: 24 }).catch(() => {}); invoke("set_window_icon", { png: "" }).catch(() => {}); location.reload(); },
     wiz: (n) => { S.wiz = +n; render(); }, wizdone: () => { done(); render(); loadFor(cur()); },
   };
   const done = () => { S.first = false; S.set.seen = true; S.set.known = FS.NEWS(); FS.save(); if (!S.upd && !S.checking) S.set.every ? checkAll() : 0; feed(); };
@@ -265,11 +266,11 @@ let bt; const theme = (soft) => {
   const saveFile = (name, v, m) => invoke("save_file", { name, text: JSON.stringify(v, null, 2) }).then((ok) => ok && toast(m)).catch(oops);
   function move(s, d) { const l = active().sort((a, b) => rank(a) - rank(b)), i = l.indexOf(s); if (!l[i + d]) return; [l[i], l[i + d]] = [l[i + d], l[i]]; S.set.order = l; FS.save(); render(1); }
   const draws = (v) => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 256; c.getContext("2d").drawImage(i, 0, 0, 256, 256); try { ok(c.toDataURL("image/png").split(",")[1]); } catch (e) { no(e); } }; i.onerror = () => no("That icon couldn't be drawn."); i.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(StoreIcons.svg("bag", { variant: v, size: 256 })); });
-  FS.A = A;
+  Object.assign(FS, { A, go, toast, copy, oops });
   /** Android's back button. False means there is nowhere left to go back to. */
   /** What someone opened on a page without leaving it: a category, one store, a search. Back closes that first. */
   const open = ["g", "src", "cat", "ty", "lq"];
-  FS.phoneBack = () => { if (S.sheet) { A.close(); return true; } if (S.first) { if (!S.wiz) return false; A.wiz(S.wiz - 1); return true; } if (S.sec && cur().v === "settings") { A.sec(""); return true; } if (S.sel) { S.sel = null; render(1); return true; } if (open.some((k) => S.f[k])) { for (const k of open) delete S.f[k]; render(1); return true; } if (S.stack.length > 1) { A.back(); return true; } if (cur().v !== "today") { A.tab("today"); return true; } return false; };
+  FS.phoneBack = () => { if (S.sheet) { A.close(); return true; } if (S.first) { if (!S.wiz) return false; A.wiz(S.wiz - 1); return true; } if (S.sec && cur().v === "settings") { A.sec(""); return true; } if (S.sel) { S.sel = null; render(1); return true; } if (FS.pubBack?.()) return true; if (open.some((k) => S.f[k])) { for (const k of open) delete S.f[k]; render(1); return true; } if (S.stack.length > 1) { A.back(); return true; } if (cur().v !== "today") { A.tab("today"); return true; } return false; };
 
   // ---- input ----
   app.addEventListener("click", (e) => { if (e.target.dataset.a === "bg") return A.close(); const b = e.target.closest("[data-a]"); if (!b || b.disabled || b.dataset.a === "bg") return; A[b.dataset.a]?.(b.dataset.v); });
@@ -300,7 +301,7 @@ let bt; const theme = (soft) => {
   // ---- start ----
   (async () => {
     themes.paint(); const [d, a, s] = await Promise.all([call("load").catch(() => ({})), call("about").catch(() => S.about), call("sources").catch(() => [])]);
-    Object.assign(S.set, FS.settle(d.settings || {})); S.set.themes = themes.clean(S.set.themes); S.history = d.history || []; S.cats = d.catalogs || []; S.about = a; S.sources = s; S.first = !S.set.seen;
+    Object.assign(S.set, FS.settle(d.settings || {})); S.set.themes = themes.clean(S.set.themes); S.history = d.history || []; S.cats = d.catalogs || []; S.pubs = d.publish || []; S.about = a; S.sources = s; S.first = !S.set.seen;
     // Someone who used an older version already has these on. Only what is new since then is asked about.
     if (S.set.seen && !S.set.known) { S.set.known = FS.NEWS().filter((x) => !["kde", "gnome"].includes(x)); FS.save(); }
     themes.paint(); render(); app.focus(); if (S.set.bg) schedule();
