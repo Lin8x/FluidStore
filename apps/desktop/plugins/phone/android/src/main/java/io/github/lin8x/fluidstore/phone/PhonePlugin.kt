@@ -70,25 +70,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             }
             WindowInsetsCompat.CONSUMED
         }
-        // Back goes back inside FluidStore first, and leaves it on the first page.
-        back = object : OnBackPressedCallback(true) {
+        // Back goes back inside FluidStore first, and leaves it on the first page. FS is a const, so it is not on window.
+        (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                webView.evaluateJavascript("window.FS && FS.phoneBack ? FS.phoneBack() : false") { if (it != "true") activity.moveTaskToBack(true) }
+                webView.evaluateJavascript("FS.phoneBack()") { if (it != "true") activity.moveTaskToBack(true) }
             }
-        }
-        first()
-    }
-
-    private var back: OnBackPressedCallback? = null
-
-    /**
-     * The newest handler gets the back gesture. The window has one of its own that knows nothing about FluidStore's
-     * pages and is added again each time the app comes to the front, so this one has to follow it.
-     */
-    private fun first() {
-        val b = back ?: return
-        b.remove()
-        (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(b)
+        })
     }
 
     /** The bars around the page take the color of the theme. */
@@ -188,7 +175,6 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     override fun onPause() { front = false; clock.removeCallbacksAndMessages(null) }
 
     override fun onResume() {
-        first()
         front = true
         for (key in held.keys.toList()) held.remove(key)?.let { show(key, it) }
         // Back from a question that was closed without an answer. A big app can take a while to install.
