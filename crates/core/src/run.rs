@@ -29,8 +29,21 @@ pub trait Runner: Send + Sync {
     fn fetch(&self, url: &str, post: Option<&str>) -> Result<String, Error>;
     /// The person's own GitHub token, only ever sent to api.github.com. Empty takes it away.
     fn github(&self, _token: &str) {}
+    /// One call to GitHub's own interface, as the person. `path` starts with a slash.
+    fn api(&self, _method: &str, _path: &str, _body: Option<&serde_json::Value>) -> Result<Reply, Error> {
+        Err(Error::Unsupported)
+    }
     /// Saves a web address to a file and returns its SHA-256.
     fn download(&self, url: &str, to: &Path, tell: Tell, stop: &AtomicBool) -> Result<String, Error>;
+}
+
+/// What GitHub answered. A refusal is an answer too, so `status` has to be looked at.
+#[derive(Debug, Clone, Default)]
+pub struct Reply {
+    pub status: u16,
+    pub body: serde_json::Value,
+    /// What the person's token may do, when GitHub says so.
+    pub scopes: Option<String>,
 }
 
 pub struct System {
@@ -435,7 +448,10 @@ impl Runner for System {
         let r = match post {
             Some(b) => self.web.post(url).header("content-type", "application/json").send(b),
             None => {
-                let q = self.web.get(url).header("accept", "application/json, text/plain, */*");
+                let mut q = self.web.get(url).header("accept", "application/json, text/plain, */*");
+                if url.starts_with("https://api.snapcraft.io/") {
+                    q = q.header("snap-device-series", "16");
+                }
                 let token = self.github.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 if !token.is_empty() && url.starts_with(GITHUB) {
                     q.header("authorization", format!("Bearer {token}")).call()
@@ -453,6 +469,29 @@ impl Runner for System {
             ),
             e => web_error(e),
         })?.body_mut().with_config().limit(24 << 20).read_to_string().map_err(web_error)
+    }
+
+    fn api(&self, method: &str, path: &str, body: Option<&serde_json::Value>) -> Result<Reply, Error> {
+        let token = self.github.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if token.is_empty() {
+            return Err(Error::Failed("Connect GitHub first, in Settings.".into()));
+        }
+        let mut q = ureq::http::Request::builder()
+            .method(method)
+            .uri(format!("{GITHUB}{}", path.trim_start_matches('/')))
+            .header("accept", "application/vnd.github+json")
+            .header("authorization", format!("Bearer {token}"));
+        if body.is_some() {
+            q = q.header("content-type", "application/json");
+        }
+        let text = body.map(|b| b.to_string()).unwrap_or_default();
+        let q = q.body(text).map_err(|e| Error::Failed(e.to_string()))?;
+        let q = self.web.configure_request(q).http_status_as_error(false).build();
+        let mut r = self.web.run(q).map_err(web_error)?;
+        let scopes = r.headers().get("x-oauth-scopes").and_then(|v| v.to_str().ok()).map(String::from);
+        let t = r.body_mut().with_config().limit(24 << 20).read_to_string().map_err(web_error)?;
+        let body = serde_json::from_str(&t).unwrap_or(serde_json::Value::String(t));
+        Ok(Reply { status: r.status().as_u16(), body, scopes })
     }
 
     fn github(&self, token: &str) {

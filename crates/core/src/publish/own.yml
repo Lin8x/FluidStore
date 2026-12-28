@@ -1,0 +1,35 @@
+# Made by FluidStore. It keeps your own Android store: apps people can add to FluidStore, F-Droid and others.
+name: Android store
+run-name: "${{ inputs.try && 'Try' || 'Publish' }} ${{ inputs.tag || 'the newest releases' }}: own"
+on:
+  schedule: [{ cron: "23 */6 * * *" }]
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Only a note for the title of this run", default: "" }
+      stores: { description: "Not used here", default: "" }
+      try: { description: "Only try it, change nothing", type: boolean, default: true }
+permissions: { contents: write, pages: write, id-token: write, actions: write }
+concurrency: { group: fluidstore-store, cancel-in-progress: false }
+env:
+  GH_TOKEN: ${{ github.token }}
+  TRY: ${{ inputs.try }}
+defaults: { run: { shell: bash } }
+jobs:
+  own:
+    name: own
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: { name: github-pages }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get the apps and make the store
+        env: { STORE_PASS: "${{ secrets.STORE_PASS }}" }
+        run: bash .fluidstore/store.sh
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: env.TRY != 'true'
+        with: { path: site }
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        if: env.TRY != 'true'
+      - name: Stay switched on
+        # GitHub turns timers off after 60 quiet days.
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/fluidstore-store.yml/enable"

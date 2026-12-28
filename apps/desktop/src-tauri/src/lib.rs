@@ -52,6 +52,7 @@ const ALLOWED: &[&str] = &[
     "addons_list",
     "use",
     "github",
+    "publish",
     "schedule",
     "snapshot",
     "feed",

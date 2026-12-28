@@ -1,0 +1,22 @@
+  winget:
+    name: winget
+    if: ${{ !github.event.release.prerelease && (!inputs.stores || contains(format(' {0} ', inputs.stores), ' winget ')) }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - { id: get, run: bash .fluidstore/release.sh winget }
+      - name: Check it and try it on this empty computer
+        if: steps.get.outputs.skip != 'true'
+        shell: pwsh
+        run: ./.fluidstore/windows.ps1 winget
+      - name: Send it
+        if: steps.get.outputs.skip != 'true' && env.TRY != 'true'
+        shell: pwsh
+        env: { WINGET_CREATE_GITHUB_TOKEN: "${{ secrets.WINGET_TOKEN }}" }
+        run: |
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          $id = (Get-Content .fluidstore/publish.json | ConvertFrom-Json).winget.name
+          ./wingetcreate.exe submit --no-open --prtitle "$id version ${{ steps.get.outputs.version }}" .fluidstore/out/winget
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

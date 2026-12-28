@@ -1,0 +1,51 @@
+# Tries the store packages FluidStore makes, with FluidStore itself as the app. Nothing is sent anywhere.
+name: Try publishing
+on: { workflow_dispatch: { inputs: { stores: { description: "Stores to try", default: "snap aur winget choco own" } } } }
+permissions: { contents: read }
+jobs:
+  files:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo run -q -p fluidstore-core --example publish-files -- made "$(gh release view --json tagName -q '.tagName[1:]')"
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - uses: actions/upload-artifact@v4
+        with: { name: made, path: made/, include-hidden-files: true, retention-days: 3 }
+  try:
+    needs: files
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { store: snap, os: ubuntu-24.04 }
+          - { store: aur, os: ubuntu-24.04 }
+          - { store: winget, os: windows-2025 }
+          - { store: choco, os: windows-2025 }
+    name: ${{ matrix.store }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: self }
+      - uses: actions/download-artifact@v4
+        with: { name: made, path: . }
+      - if: contains(inputs.stores, matrix.store)
+        shell: bash
+        run: |
+          python -m pip install -q pyyaml --break-system-packages 2> /dev/null || python -m pip install -q pyyaml
+          python self/scripts/try-publish-job.py ${{ matrix.store }}
+        env: { GH_TOKEN: "${{ github.token }}", TRY: "true" }
+  own:
+    name: own
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - if: contains(inputs.stores, 'own')
+        run: |
+          mkdir -p .fluidstore && cp crates/core/src/publish/store.sh .fluidstore/
+          echo '{"name":"Test store","about":"Only a test","apps":[{"source":"Lin8x/FluidStore","file":"FluidStore.apk","name":"FluidStore","summary":"One store","license":"Apache-2.0"}]}' > .fluidstore/store.json
+          bash .fluidstore/store.sh
+          cat site/address.txt; ls -R site | head -40
+          test -s site/fdroid/repo/index-v1.jar && test -s site/fdroid/repo/entry.jar
+        env: { GH_TOKEN: "${{ github.token }}", TRY: "true", STORE_PASS: "only-for-this-test-0123456789" }

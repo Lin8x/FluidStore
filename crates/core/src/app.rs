@@ -181,6 +181,7 @@ impl App {
             "use" => addons::apply(&*self.runner, text(a, "source"), text(a, "id"), &self.store.get("links"))
                 .map(|m| json!(m)),
             "github" => self.github(a),
+            "publish" => crate::publish::call(&*self.runner, self.store.dir(), a),
             "schedule" => auto::schedule(
                 &*self.runner,
                 a["on"].as_bool().unwrap_or(false),

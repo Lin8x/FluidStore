@@ -1,0 +1,29 @@
+  aur:
+    name: aur
+    if: ${{ !github.event.release.prerelease && (!inputs.stores || contains(format(' {0} ', inputs.stores), ' aur ')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - { id: get, run: bash .fluidstore/release.sh aur }
+      - name: Make the package and try it on an empty Arch Linux
+        if: steps.get.outputs.skip != 'true'
+        run: docker run --rm -v "$PWD/.fluidstore:/fs" archlinux:latest bash /fs/arch.sh "$(jq -r .aur.command .fluidstore/publish.json)"
+      - name: Send it
+        if: steps.get.outputs.skip != 'true' && env.TRY != 'true'
+        env: { AUR_SSH_KEY: "${{ secrets.AUR_SSH_KEY }}" }
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur)
+          # The AUR's own keys, from its website, so nobody can stand in between.
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes"
+          name="$(jq -r .aur.name .fluidstore/publish.json)"
+          git clone "ssh://aur@aur.archlinux.org/$name.git" "$RUNNER_TEMP/aur"
+          cp .fluidstore/out/aur/{PKGBUILD,.SRCINFO} "$RUNNER_TEMP/aur/"
+          cd "$RUNNER_TEMP/aur"
+          git add PKGBUILD .SRCINFO
+          git diff --cached --quiet && exit 0
+          git -c user.name="$GITHUB_REPOSITORY_OWNER" -c user.email="$GITHUB_REPOSITORY_OWNER@users.noreply.github.com" commit -m "Update to ${{ steps.get.outputs.version }}"
+          git push origin HEAD:master

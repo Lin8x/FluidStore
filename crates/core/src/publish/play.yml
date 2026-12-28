@@ -1,0 +1,16 @@
+  play:
+    name: play
+    if: ${{ !github.event.release.prerelease && (!inputs.stores || contains(format(' {0} ', inputs.stores), ' play ')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - { id: get, run: bash .fluidstore/release.sh play }
+      - name: Let Google check it, and send it unless this is only a try
+        env: { PLAY_KEY: "${{ secrets.PLAY_KEY }}" }
+        run: |
+          (umask 077; printf '%s' "$PLAY_KEY" > "$RUNNER_TEMP/play.json")
+          command -v fastlane > /dev/null || sudo gem install fastlane --no-document
+          only=(); [ "$TRY" != true ] || only=(--validate_only true)
+          fastlane supply --aab .fluidstore/out/play/app.aab --package_name "$(jq -r .play.name .fluidstore/publish.json)" --track production --json_key "$RUNNER_TEMP/play.json" --skip_upload_metadata true --skip_upload_images true --skip_upload_screenshots true --skip_upload_changelogs true "${only[@]}"

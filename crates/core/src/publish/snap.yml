@@ -1,0 +1,27 @@
+  snap:
+    name: snap
+    if: ${{ !github.event.release.prerelease && (!inputs.stores || contains(format(' {0} ', inputs.stores), ' snap ')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - { id: get, run: bash .fluidstore/release.sh snap }
+      - name: Make the package
+        if: steps.get.outputs.skip != 'true'
+        working-directory: .fluidstore/out/snap
+        run: |
+          sudo snap install snapcraft --classic
+          mkdir -p snap && mv snapcraft.yaml snap/
+          sudo snapcraft pack --destructive-mode --output app.snap
+      - name: Try it on this empty computer
+        if: steps.get.outputs.skip != 'true'
+        working-directory: .fluidstore/out/snap
+        run: |
+          sudo snap install --dangerous ./app.snap
+          bash ../../open.sh snap run "$(jq -r .snap.name ../../publish.json)"
+      - name: Send it
+        if: steps.get.outputs.skip != 'true' && env.TRY != 'true'
+        working-directory: .fluidstore/out/snap
+        env: { SNAPCRAFT_STORE_CREDENTIALS: "${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}" }
+        run: snapcraft upload --release=stable app.snap

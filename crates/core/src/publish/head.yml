@@ -1,0 +1,18 @@
+# Made by FluidStore. It sends your releases to app stores. Change it in FluidStore, under Publish.
+name: Publish to app stores
+run-name: "${{ inputs.try && 'Try' || 'Publish' }} ${{ inputs.tag || github.event.release.tag_name || 'the newest release' }}: ${{ inputs.stores || 'every store' }}"
+on:
+#AUTO#
+  workflow_dispatch:
+    inputs:
+      tag: { description: "The release, such as v1.2.0. Empty means the newest one", default: "" }
+      stores: { description: "Stores, separated by spaces. Empty means every store", default: "" }
+      try: { description: "Only try it, send nothing", type: boolean, default: true }
+permissions: { contents: read }
+concurrency: { group: fluidstore-publish, cancel-in-progress: false }
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+  TRY: ${{ inputs.try }}
+defaults: { run: { shell: bash } }
+jobs:

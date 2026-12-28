@@ -1,0 +1,21 @@
+  choco:
+    name: choco
+    if: ${{ !github.event.release.prerelease && (!inputs.stores || contains(format(' {0} ', inputs.stores), ' choco ')) }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - { id: get, run: bash .fluidstore/release.sh choco }
+      - name: Make the package and try it on this empty computer
+        if: steps.get.outputs.skip != 'true'
+        shell: pwsh
+        run: ./.fluidstore/windows.ps1 choco
+      - name: Send it
+        if: steps.get.outputs.skip != 'true' && env.TRY != 'true'
+        shell: pwsh
+        env: { CHOCO_API_KEY: "${{ secrets.CHOCO_API_KEY }}" }
+        run: |
+          $file = (Get-ChildItem .fluidstore/out/choco/*.nupkg)[0].FullName
+          choco push $file --source https://push.chocolatey.org/ --api-key $env:CHOCO_API_KEY
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
