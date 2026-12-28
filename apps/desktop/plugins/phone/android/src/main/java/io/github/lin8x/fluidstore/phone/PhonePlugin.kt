@@ -91,8 +91,6 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(b)
     }
 
-    override fun onResume() = first()
-
     /** The bars around the page take the color of the theme. */
     @Command
     fun bars(invoke: Invoke) {
@@ -190,6 +188,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     override fun onPause() { front = false; clock.removeCallbacksAndMessages(null) }
 
     override fun onResume() {
+        first()
         front = true
         for (key in held.keys.toList()) held.remove(key)?.let { show(key, it) }
         // Back from a question that was closed without an answer. A big app can take a while to install.
