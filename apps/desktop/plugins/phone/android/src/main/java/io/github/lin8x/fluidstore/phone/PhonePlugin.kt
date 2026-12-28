@@ -71,12 +71,27 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             WindowInsetsCompat.CONSUMED
         }
         // Back goes back inside FluidStore first, and leaves it on the first page.
-        (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(object : OnBackPressedCallback(true) {
+        back = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 webView.evaluateJavascript("window.FS && FS.phoneBack ? FS.phoneBack() : false") { if (it != "true") activity.moveTaskToBack(true) }
             }
-        })
+        }
+        first()
     }
+
+    private var back: OnBackPressedCallback? = null
+
+    /**
+     * The newest handler gets the back gesture. The window has one of its own that knows nothing about FluidStore's
+     * pages and is added again each time the app comes to the front, so this one has to follow it.
+     */
+    private fun first() {
+        val b = back ?: return
+        b.remove()
+        (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(b)
+    }
+
+    override fun onResume() = first()
 
     /** The bars around the page take the color of the theme. */
     @Command

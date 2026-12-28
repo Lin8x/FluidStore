@@ -39,8 +39,20 @@ try {
   await S((k) => FS.A.open(FS.keyOf(FS.own(FS.REG[k]))), key); await until("the opened app", () => sh("shell", "dumpsys", "activity", "activities").includes(pick + "/")); await wait(1500); shot("8-opened"); ok("it opens it"); sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1500);
   await S((k) => { FS.A.remove(FS.keyOf(FS.own(FS.REG[k]))); }, key); await press("OK|Uninstall"); await until("it to go", () => !has(pick)); ok("it removes it");
   await S(() => FS.A.root("installed")); await wait(2500); shot("9-installed"); await S(() => FS.A.gosec("look")); await wait(1000); shot("10-colors"); await S(() => FS.A.theme("paper")); await wait(1200); shot("11-paper");
-  sh("shell", "input", "keyevent", "BACK"); await wait(600); sh("shell", "input", "keyevent", "BACK"); await wait(800); ok("back goes back: " + await S(() => FS.S.stack[FS.S.stack.length - 1].v));
-  // That second one left the app, as it should.
+  // Back, with the button and with the gesture from the edge. The app was left and opened again before this, which used to break it.
+  const front = () => /topResumedActivity=.*fluidstore/i.test(sh("shell", "dumpsys", "activity", "activities")), at = () => S(() => [FS.S.sheet ? "sheet" : "", FS.S.stack[FS.S.stack.length - 1].v, FS.S.sec && FS.S.stack[FS.S.stack.length - 1].v === "settings" ? FS.S.sec : "", FS.S.f.g || ""].filter(Boolean).join(" ")), size = sh("shell", "wm", "size").match(/(\d+)x(\d+)/).slice(1).map(Number);
+  const ways = { button: () => sh("shell", "input", "keyevent", "BACK"), gesture: () => sh("shell", "input", "swipe", "2", String(size[1] / 2 | 0), String(size[0] * .6 | 0), String(size[1] / 2 | 0), "180") };
+  for (const [how, back] of Object.entries(ways)) {
+    if (how === "gesture") { sh("shell", "cmd", "overlay", "enable-exclusive", "--category", "com.android.internal.systemui.navbar.gestural"); await wait(4000); }
+    for (const again of [false, true]) {
+      if (again) { sh("shell", "input", "keyevent", "HOME"); await wait(1200); sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1800); }
+      await S((k) => { FS.A.tab("apps"); FS.A.dg("Games"); FS.A.app(k); FS.A.sheet("order"); }, key); await wait(700); const seen = [await at()];
+      for (let n = 0; n < 4; n++) { back(); await wait(900); if (!front()) throw new Error(`Back by ${how} left the app after ${seen.join(" > ")}`); seen.push(await at()); }
+      if (seen.join(" > ") !== "sheet app > app > apps Games > apps > today") throw new Error(`Back by ${how} went ${seen.join(" > ")}`);
+      back(); await wait(1200); if (front()) throw new Error(`Back by ${how} on the first page stays in the app`);
+      sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1800); ok(`back by ${how}${again ? ", after coming back to the app" : ""}: ${seen.join(" > ")} > out`);
+    }
+  }
   sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1500); await S(() => FS.A.root("fluid")); console.log("Fluid apps:", JSON.stringify(await S(() => FS.S.fluid?.map((x) => [x.id, !!x.can])))); await until("the Fluid apps", () => S(() => FS.S.fluid?.some((x) => x.can) || !!FS.S.fluidWhy)); console.log("why:", await S(() => FS.S.fluidWhy)); await wait(800); shot("12-fluid"); ok("the Fluid apps have files for phones: " + await S(() => FS.S.fluid.filter((x) => x.can).length));
   if (sh("logcat", "-d").includes("ANR in " + ID)) throw new Error("FluidStore froze");
   const mine = await S(() => FS.S.inst.filter((x) => x.type === "app").length); if (!mine) throw new Error("No apps in the list"); ok("it lists apps: " + mine); fs.writeFileSync("test-results/log.txt", await S(() => FS.call("log"))); process.exit(0);

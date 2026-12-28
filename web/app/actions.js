@@ -119,7 +119,7 @@
   }
   async function loadPerms(k) { const id = S.instMap[k]?.id; S.perms = { id: "" }; try { S.perms = { id, l: await call("perms", { id }) }; } catch (e) { S.perms = { id, why: String(e) }; } render(1); }
   const remotes = async () => { if (src("flatpak").ready) S.remotes = await call("remotes").catch(() => S.remotes || []); };
-  const go = (e, tab) => { if (tab) { S.stack = [e]; S.tab = tab; } else if (JSON.stringify([cur().v, cur().id]) !== JSON.stringify([e.v, e.id])) S.stack.push(e); S.sheet = null; S.sel = null; S.f = {}; if (e.v === "addons" && S.addl?.of) S.addl = null; render(); loadFor(e); };
+  const go = (e, tab) => { cur().f = S.f; if (tab) { S.stack = [e]; S.tab = tab; } else if (JSON.stringify([cur().v, cur().id]) !== JSON.stringify([e.v, e.id])) S.stack.push(e); S.sheet = null; S.sel = null; S.f = {}; if (e.v === "addons" && S.addl?.of) S.addl = null; render(); loadFor(e); };
 
   let sn = 0, sd;
   function search() {
@@ -208,7 +208,7 @@ let bt; const theme = (soft) => {
     // GitHub
     ghtoken: () => { const t = $("#ght").value.trim(); if (!t) return $("#ght").focus(); github({ do: "token", token: t }); }, ghtool: () => github({ do: "tool" }), ghout: () => github({ do: "out" }),
     tab: (v) => { go({ v }, v); if (v === "search") $("#q", app)?.focus(); }, root: (v) => { S.sec = ""; go({ v }, v); }, go: (v) => { if (v === "settings") S.sec = ""; go({ v }); }, swap: (v) => { S.stack[S.stack.length - 1] = { v }; if (S.stack.length === 1) S.tab = v; S.f = {}; render(); },
-    back: () => { if (S.stack.length < 2) return; S.stack.pop(); cur().back = 1; S.sheet = null; S.sel = null; S.f = {}; render(); }, app: (id) => go({ v: "app", id }), manage: (id) => go({ v: "manage", id }), source: (id) => go({ v: "source", id }), catalog: (id) => go({ v: "catalog", id }),
+    back: () => { if (S.stack.length < 2) return; S.stack.pop(); cur().back = 1; S.sheet = null; S.sel = null; S.f = cur().f || {}; render(); }, app: (id) => go({ v: "app", id }), manage: (id) => go({ v: "manage", id }), source: (id) => go({ v: "source", id }), catalog: (id) => go({ v: "catalog", id }),
     list: (id) => go({ v: "list", id, t: FS.CATS.find((c) => c[0] === id)?.[1] || { popular: "Popular", trending: "Catching on", "recently-added": "New arrivals", "recently-updated": "Recently updated", game: "Games" }[id] }), instsrc: (id) => { go({ v: "installed" }); S.f.src = id; render(1); },
     get: async (k) => {
       const c = REG[k]; if (c?.type === "web" && !own(c) && FS.needBrowser()) return A.browser(k); const p = best(c); if (!p) return;
@@ -267,7 +267,9 @@ let bt; const theme = (soft) => {
   const draws = (v) => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 256; c.getContext("2d").drawImage(i, 0, 0, 256, 256); try { ok(c.toDataURL("image/png").split(",")[1]); } catch (e) { no(e); } }; i.onerror = () => no("That icon couldn't be drawn."); i.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(StoreIcons.svg("bag", { variant: v, size: 256 })); });
   FS.A = A;
   /** Android's back button. False means there is nowhere left to go back to. */
-  FS.phoneBack = () => { if (S.sheet) { A.close(); return true; } if (S.first) { if (!S.wiz) return false; A.wiz(S.wiz - 1); return true; } if (S.sec && cur().v === "settings") { A.sec(""); return true; } if (S.stack.length > 1) { A.back(); return true; } if (cur().v !== "today") { A.tab("today"); return true; } return false; };
+  /** What someone opened on a page without leaving it: a category, one store, a search. Back closes that first. */
+  const open = ["g", "src", "cat", "ty", "lq"];
+  FS.phoneBack = () => { if (S.sheet) { A.close(); return true; } if (S.first) { if (!S.wiz) return false; A.wiz(S.wiz - 1); return true; } if (S.sec && cur().v === "settings") { A.sec(""); return true; } if (S.sel) { S.sel = null; render(1); return true; } if (open.some((k) => S.f[k])) { for (const k of open) delete S.f[k]; render(1); return true; } if (S.stack.length > 1) { A.back(); return true; } if (cur().v !== "today") { A.tab("today"); return true; } return false; };
 
   // ---- input ----
   app.addEventListener("click", (e) => { if (e.target.dataset.a === "bg") return A.close(); const b = e.target.closest("[data-a]"); if (!b || b.disabled || b.dataset.a === "bg") return; A[b.dataset.a]?.(b.dataset.v); });
