@@ -60,7 +60,7 @@ h3{font-size:calc(15*var(--u));font-weight:650;letter-spacing:-.005em}
 .ic.img img{width:100%;height:100%;border-radius:22%;display:block;object-fit:cover}
 /* Fluid apps' icons bring their own corners. */
 .ic.img.own img{border-radius:0}
-.ic.tl{border-radius:27%;box-shadow:none}.ic.tl svg{width:64%;height:64%}
+.ic.tl{background:none;box-shadow:none;overflow:visible;border-radius:0;color:var(--acc)}.ic.tl::before{content:none}.ic.tl svg{width:88%;height:88%}.ic.tl.good{color:var(--good)}.ic.tl.warn{color:var(--warn)}.ic.tl.bad{color:var(--bad)}
 
 /* The button every app has */
 .get{min-width:calc(76*var(--u));min-height:34px;padding:4px 14px;border-radius:99px;background:var(--fill);color:var(--acc);font-weight:750;font-size:calc(14*var(--u));text-align:center;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;position:relative}
@@ -540,3 +540,4 @@ select option{background:var(--card);color:var(--ink)}
 @container app (max-width:479px){.lvl{gap:14px;padding:16px}.dial{width:76px;height:76px}.dial .g{width:32px;height:32px}.lvl .names{font-size:calc(11*var(--u))}}
 .big .lvl,.big .glance{grid-template-columns:1fr}.big .lvl .names{display:none}.big .perm .ph{grid-template-columns:auto 1fr}.big .perm .dotst{grid-column:2}
 @container app (max-width:479px){.stats:has(>:nth-child(4):last-child)>div{flex-basis:45%}.stats:has(>:nth-child(4):last-child)>:nth-child(3){border-left:0}.stats:has(>:nth-child(4):last-child)>:nth-child(n+3){border-top:1px solid var(--line)}}
+.cat.on .ic.tl{color:inherit}

@@ -120,7 +120,9 @@ const FS = (() => {
   const see = new IntersectionObserver((e) => e.forEach(async (x) => { if (!x.isIntersecting) return; see.unobserve(x.target); const p = x.target.dataset.p; if (!p) return; const v = local[p] ?? await shaped(p); if (v) x.target.src = v; else fall(x.target); }), { rootMargin: "300px" });
   function fall(img) { const w = img.closest(".ic"), c = REG[img.dataset.fall] || { name: img.dataset.fall || "x", type: "app" }; if (!w) return; const d = document.createElement("div"); d.innerHTML = icon({ ...c, icon: "" }); d.firstChild.style.setProperty("--s", w.style.getPropertyValue("--s") || ""); w.replaceWith(d.firstChild); }
   document.addEventListener("error", (e) => { if (e.target.tagName === "IMG" && "fall" in e.target.dataset) fall(e.target); else if (e.target.closest?.(".shots")) e.target.closest("figure").remove(); }, true);
-  const tile = (gl, c, s = 32) => `<span class="ic tl" style="--c1:${C[c][0]};--c2:${C[c][1]};--s:${s}px"><svg viewBox="0 0 256 256">${GLYPHS[gl]}</svg></span>`;
+  /** A plain symbol in the accent color, as in Apple's App Store. Only good, careful and bad have their own. */
+  const MEANS = { "check green": "good", "circle-check green": "good", "triangle-alert orange": "warn", "x red": "bad", "trash-2 red": "bad", "triangle-alert red": "bad" };
+  const tile = (gl, c, s = 32) => `<span class="ic tl ${MEANS[`${gl} ${c}`] || ""}" style="--s:${s}px"><svg viewBox="0 0 256 256">${GLYPHS[gl]}</svg></span>`;
   const stile = (id, z = 32) => tile(...(LOOK[id] || "box ink").split(" "), z);
 
   return { phone, T, $, app, root, invoke, call, esc, g, num, size, ago, plain, C, TYPES, KINDS, LOOK, ABOUT, PLANNED, CATS, S, REG, keyOf, card, src, enabled, active, rank, own, best, updOf, setInstalled, fluidPkg, FRESH, settle, droid, ours, found, NEWS, covers, repoOn, loadInstalled, loadUpdates, loadFluid, loadDroid, list, keep, save, saveCats, icon, see, tile, stile };
