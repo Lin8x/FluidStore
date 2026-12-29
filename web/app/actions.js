@@ -110,7 +110,7 @@
     if (e.v === "today" && !S.pick) { const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; call("pick", { day }).then((v) => { if (v.id) { S.pick = card({ ...v, from: [{ source: v.source, id: v.id, origin: v.origin, name: v.name, summary: v.summary, type: v.type, icon: v.icon }] }); S.page[S.pick.key] = { v }; if (cur().v === "today") render(1); } }).catch(() => {}); }
     const todo = names.filter((n) => !S.lists[n]?.page && !S.lists[n]?.busy); await Promise.all(todo.map((n) => FS.list(n)));
     if (todo.length && cur().v === e.v && !S.sheet) render(1);
-    if (e.v === "app") { const c = REG[e.id]; loadApp(c).then(() => c && FS.loadReach(c)); } if (e.v === "source" && e.id === "flatpak") remotes().then(() => render(1));
+    if (e.v === "app") { const c = REG[e.id]; FS.loadReach(c); loadApp(c).then(() => c && FS.loadReach(c)); } if (e.v === "source" && e.id === "flatpak") remotes().then(() => render(1));
   }
   FS.more = async (id) => { const L = S.lists[id], n = L.l.length; await FS.list(id, L.page + 1); if (cur().id === id && L.l.length > n) render(1); };
   /** Finds the same app in every other source, once. Two askers share one search. */
@@ -219,7 +219,7 @@ let bt; const theme = (soft) => {
     // GitHub
     ghtoken: () => { const t = $("#ght").value.trim(); if (!t) return $("#ght").focus(); github({ do: "token", token: t }); }, ghtool: () => github({ do: "tool" }), ghout: () => github({ do: "out" }),
     tab: (v) => { go({ v }, v); if (v === "search") $("#q", app)?.focus(); }, root: (v) => { S.sec = ""; go({ v }, v); }, go: (v) => { if (v === "settings") S.sec = ""; go({ v }); }, swap: (v) => { S.stack[S.stack.length - 1] = { v }; if (S.stack.length === 1) S.tab = v; S.f = {}; render(); },
-    back: () => { if (S.stack.length < 2) return; S.stack.pop(); cur().back = 1; S.sheet = null; S.sel = null; S.f = cur().f || {}; render(); }, app: (id) => go({ v: "app", id }), manage: (id) => go({ v: "manage", id }), source: (id) => go({ v: "source", id }), catalog: (id) => go({ v: "catalog", id }),
+    back: () => { if (S.stack.length < 2) return; S.stack.pop(); cur().back = 1; S.sheet = null; S.sel = null; S.f = cur().f || {}; render(); }, app: (id) => go({ v: "app", id }), manage: (k) => { const p = S.instMap[k], c = REG[k] || (p && card(p)); if (c) go({ v: "app", id: c.key, k }); }, source: (id) => go({ v: "source", id }), catalog: (id) => go({ v: "catalog", id }),
     list: (id) => go({ v: "list", id, t: FS.CATS.find((c) => c[0] === id)?.[1] || { popular: "Popular", trending: "Catching on", "recently-added": "New arrivals", "recently-updated": "Recently updated", game: "Games" }[id] }), instsrc: (id) => { go({ v: "installed" }); S.f.src = id; render(1); },
     get: async (k) => {
       const c = REG[k]; if (c?.type === "web" && !own(c) && FS.needBrowser()) return A.browser(k); const p = best(c); if (!p) return;
@@ -235,7 +235,7 @@ let bt; const theme = (soft) => {
     stop: (id) => { const j = S.jobs[id]; if (!j || j.stopping) return; if (j.wait) return over({ job: id, state: "stopped" }); j.stopping = 1; j.percent = null; j.step = "Stopping"; call("stop", { job: id }); render(1); },
     permitgo: async () => { S.set.resume = { t: Date.now(), l: Object.values(S.jobs).filter((j) => j.wait).map((j) => j.wait) }; FS.save(); let on = false; try { on = await call("allow_install"); } catch (e) { S.permitWhy = String(e); } if (on) { S.sheet = null; permitted(true); } else { S.permitOff = 1; delete S.set.resume; FS.save(); } render(1); }, choose: (v) => { const [k, to] = v.split("|"), c = REG[k], o = own(c), p = c.from.find((x) => keyOf(x) === to); if (o && keyOf(o) === to) return A.close(); if (o) { S.sheet = `swap:${v}`; return render(1); } S.sheet = null; render(1); run("install", p, c); },
     swapgo: async (v) => { const [k, to] = v.split("|"), c = REG[k], o = own(c), p = c.from.find((x) => keyOf(x) === to); S.sheet = null; render(1); if (await run("install", p, c) === "done" && await run("remove", o, c) === "done") toast(`${c.name} now comes from ${src(p.source).name}`); },
-    remove: (k) => { const p = S.instMap[k], c = REG[k] || card(p), purge = !!S.f.purge; S.sheet = null; S.f.purge = 0; if (cur().v === "manage") S.stack.pop(); render(1); run("remove", p, c, { purge }).then((r) => r === "done" && toast(`${p.name} was removed${S.left ? (S.left = 0, ". Now drag its gray icon off your home screen") : ""}`, purge ? null : () => run("install", p, c))); },
+    remove: (k) => { const p = S.instMap[k], c = REG[k] || card(p), purge = !!S.f.purge; S.sheet = null; S.f.purge = 0; if (cur().v === "app" && FS.ui.foreign(c)) S.stack.pop(); render(1); run("remove", p, c, { purge }).then((r) => r === "done" && toast(`${p.name} was removed${S.left ? (S.left = 0, ". Now drag its gray icon off your home screen") : ""}`, purge ? null : () => run("install", p, c))); },
     /** Drops every update that waits, and stops the ones that run where that can't break anything. */
     stopall: () => {
       const l = FS.ui.updating(), stay = [];

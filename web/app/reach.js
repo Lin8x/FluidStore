@@ -37,7 +37,7 @@
   const BOX = { flatpak: "Flatpak box", snap: "Snap box", android: "Android's box", browser: "Inside the browser", container: "Container" }, WORD = { yes: "Can", ask: "Asks you first", no: "Can't" }, word = (r, s) => r.box === "snap" && s === "ask" ? "Wants it" : WORD[s];
   /** 1 to 5, or 0 when nobody can say. Something it still has to ask for counts for less, and for nothing once it is here. */
   const level = (r, here) => !r ? 0 : r.box === "browser" ? 2 : r.box === "container" ? 3 : !r.perms ? 0 : r.box === "" || r.box === "classic" || r.perms.escape?.[0] === "yes" ? 5 : ((t) => t < 2 ? 1 : t < 5 ? 2 : t < 10 ? 3 : 4)(Object.entries(r.perms).reduce((s, [k, q]) => s + (q[0] === "yes" ? 1 : q[0] === "ask" && r.box === "android" && !here ? .5 : 0) * W[k][3], 0));
-  const from = (c) => own(c) || best(c) || c.from[0], at = (c) => { const p = from(c); return `${own(c) ? "+" : ""}${keyOf(p)}`; };
+  const from = (c) => (cur().id === c.key && S.instMap[cur().k]) || own(c) || best(c) || c.from[0], at = (c) => { const p = from(c); return `${own(c) ? "+" : ""}${keyOf(p)}`; };
   const get = (c) => S.reach?.[at(c)], tone = (s, k) => s === "yes" && W[k][3] < 2 ? "mut" : s;
   async function load(c, again) { if (!c) return;
     const k = at(c), p = from(c); S.reach ||= {}; if (S.reach[k] && !again) return;
@@ -71,7 +71,7 @@
       ${on ? `<div class="pd"><div><h4>What could go wrong</h4><p>${bad}</p></div>${raw ? `<div><h4>In the system's own words</h4><p class="mono">${esc(raw)}</p></div>` : ""}<p class="mut sm">${can ? "A change counts from the next time the app opens." : s === "ask" && r.box === "snap" ? "The app wants this. Whether it gets it is decided when it is installed." : s === "ask" ? "Your system shows a question before this happens, and you can say no." : s === "no" && raw ? "The app wants this, but it is turned off." : s === "no" ? "The app never asked for this." : !BOX[r.box] ? "An app without a box can't be limited one by one." : o && FS.phone() ? "You can change this in Android's settings." : "This is part of how the app works."}</p><button class="link sm" ${act("rwho", k)}>Which other apps can?</button></div>` : ""}</div>`;
   }
   V.reach = (e) => {
-    const c = REG[e.id]; if (!c) return `<div class="page">${back()}${empty("shield", "ink", "This app isn't loaded any more", "Search for it again.")}</div>`;
+    const c = REG[e.id], dev = c?.dev || S.page[c?.key]?.v?.dev; if (!c) return `<div class="page">${back()}${empty("shield", "ink", "This app isn't loaded any more", "Search for it again.")}</div>`;
     const r = get(c), o = own(c), top = `${back()}<div class="head">${icon(c, 56)}<div><h1>${esc(c.name)}</h1><p class="mut">Security and privacy</p></div></div>`;
     if (!r || r.wait) return `<div class="page rp">${top}${skel(6)}</div>`; if (r.why) return `<div class="page rp">${top}<p class="mut">${esc(r.why)}</p></div>`;
     const q = r.perms || {}, f = S.f.rst || "", n = (s) => Object.values(q).filter((x) => x[0] === s).length, ks = Object.keys(W).filter((k) => q[k] && (!f || q[k][0] === f)), flat = !BOX[r.box] && c.from.find((p) => p.source === "flatpak" && enabled("flatpak"));
@@ -79,7 +79,7 @@
     return `<div class="page rp">${top}${levelBox(c, r)}
       ${flat ? `<div class="note g" style="margin-top:12px">${g("shield-check")}<div><b>The Flatpak version runs in a box</b><div class="sm">It's the same app, and it only reaches what it lists.</div></div><button class="btn" ${act("sheet", (o ? "swap:" : "src:") + c.key + (o ? "|" + keyOf(flat) : ""))}>${o ? "Switch" : "Choose"}</button></div>` : ""}
       ${r.safe?.length ? `<section class="sec">${sech("How well it's protected")}<div class="list">${r.safe.map(fact).join("")}</div></section>` : ""}
-      ${r.from?.length ? `<section class="sec">${sech("Where it comes from")}<div class="list">${r.from.map(val).join("")}</div></section>` : ""}
+      ${r.from?.length ? `<section class="sec">${sech("Where it comes from")}<div class="list">${(r.from.some(([k]) => k === "Maker") || !dev ? r.from : [["Maker", dev], ...r.from]).map(val).join("")}</div></section>` : ""}
       ${r.perms ? `<section class="sec">${sech("What it can reach", o && FS.phone() ? "Change" : "", act("rpage", c.key))}<div class="types" role="group" aria-label="Which ones">${[["", "All", Object.keys(q).length], ["yes", "Can", n("yes")], ["ask", r.box === "snap" ? "Wants it" : "Asks first", n("ask")], ["no", "Can't", n("no")]].filter((x) => x[2]).map(([v, t, x]) => `<button class="ty${f === v ? " on" : ""}" aria-pressed="${f === v}" ${act("rst", v)}><span>${t}</span><span class="n">${x}</span></button>`).join("")}</div>
         ${[["You", "About you"], ["Files", "Your files"], ["Connections", "Connections"], ["System", FS.phone() ? "Your phone" : "Your computer"]].map(([gr, t]) => { const l = ks.filter((k) => W[k][4] === gr); return l.length ? `<div class="gh">${t}</div><div class="list">${l.map((k) => perm(c, r, k)).join("")}</div>` : ""; }).join("")}${o?.source === "flatpak" ? `<button class="btn" style="margin-top:14px" ${act("rreset", c.key)}>Back to the app's defaults</button>` : ""}</section>` : ""}
       ${r.files?.length ? `<section class="sec">${sech("Which folders")}<div class="list">${r.files.map(([p, h]) => li(tile("folder", "sky"), `<span class="mono">${esc(p)}</span>`, "", h)).join("")}</div></section>` : ""}
@@ -105,7 +105,7 @@
   // ---- buttons ----
   const jump = (k) => $("#p-" + k, app)?.scrollIntoView({ block: "center", behavior: S.set.motion === "Full" ? "smooth" : "auto" });
   Object.assign(A, {
-    reach: (k) => FS.go({ v: "reach", id: k }), ropen: (k) => { S.f.ro = S.f.ro === k ? "" : k; render(1); }, rst: (v) => { S.f.rst = v; render(1); },
+    reach: (k) => FS.go({ v: "reach", id: k, k: cur().id === k ? cur().k : "" }), ropen: (k) => { S.f.ro = S.f.ro === k ? "" : k; render(1); }, rst: (v) => { S.f.rst = v; render(1); },
     rjump: (v) => { const i = v.lastIndexOf("|"), k = v.slice(i + 1); if (cur().v !== "reach") A.reach(v.slice(0, i)); S.f.rst = ""; S.f.ro = k; render(1); setTimeout(() => jump(k), 60); },
     rwho: (k) => { FS.go({ v: "permissions" }); S.f.rp = k; render(); }, rpage: (k) => { const p = own(REG[k]); if (p) call("app_page", { source: p.source, id: p.id }).catch(FS.oops); },
     rset: (v) => { const i = v.lastIndexOf("|"), c = REG[v.slice(0, i)], k = v.slice(i + 1), r = get(c), on = r.perms[k][0] !== "yes"; r.perms[k][0] = on ? "yes" : "no"; render(1); call("set_perm", { id: own(c).id, key: SWITCH[k], on }).then(() => load(c, 1)).catch((e) => { r.perms[k][0] = on ? "no" : "yes"; FS.oops(e); render(1); }); },

@@ -539,3 +539,4 @@ select option{background:var(--card);color:var(--ink)}
 @container app (max-width:719px){.glance{grid-template-columns:1fr 1fr}.pd{padding-left:16px}.perm .chev{display:none}.perm .ph{grid-template-columns:auto 1fr auto}.perm .ph:has(.sw) .dotst{display:none}}
 @container app (max-width:479px){.lvl{gap:14px;padding:16px}.dial{width:76px;height:76px}.dial .g{width:32px;height:32px}.lvl .names{font-size:calc(11*var(--u))}}
 .big .lvl,.big .glance{grid-template-columns:1fr}.big .lvl .names{display:none}.big .perm .ph{grid-template-columns:auto 1fr}.big .perm .dotst{grid-column:2}
+@container app (max-width:479px){.stats:has(>:nth-child(4):last-child)>div{flex-basis:45%}.stats:has(>:nth-child(4):last-child)>:nth-child(3){border-left:0}.stats:has(>:nth-child(4):last-child)>:nth-child(n+3){border-top:1px solid var(--line)}}
