@@ -97,7 +97,7 @@
   let dn = 0; async function droidFind(q) { const n = ++dn, d = await call("android", { q }).catch(() => null); if (n !== dn || !d) return; S.droidq = { q, l: (d.groups[0]?.apps || []).map(card) }; if (["android", "apps", "games"].includes(cur().v)) render(1); }
   async function loadFor(e) {
     if (FS.arrive?.[e.v]) return FS.arrive[e.v](e);
-    if (FS.phone() && ["apps", "games", "today"].includes(e.v) && !S.droid?.groups.length && !S.lists.web) web().then(() => !S.sheet && render(1));
+    if (FS.phone() && ["games", "today"].includes(e.v) && !S.droid?.groups.length && !S.lists.web || e.v === "apps" && !S.lists.web) web().then(() => !S.sheet && render(1));
     if (e.v === "android") { const had = S.droid; await FS.loadDroid(); if (cur().v === "android") render(1); if (S.droid?.ready && !S.droid.apps && !had?.asked && !FS.phone()) { S.droid.asked = 1; A.droidlist(); } }
     if (FS.phone() && e.v === "games" && S.droid?.groups.length && !S.droid.groups.find((x) => x.group === "Games")?.full) return FS.loadDroid("Games").then(() => cur().v === "games" && render(1));
     if (FS.phone() && e.v === "apps") return;
