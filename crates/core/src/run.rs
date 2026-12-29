@@ -159,6 +159,10 @@ pub fn find(program: &str) -> Option<std::path::PathBuf> {
 /// Reads "45%", apt's "dlstatus:1:45.2:Downloading" and "pmstatus:name:45.2:Unpacking".
 pub fn read_progress(line: &str) -> Option<Progress> {
     let line = line.trim();
+    if line.starts_with("Waiting for cache lock") {
+        let step = "Waiting for another program that changes your system's packages".into();
+        return Some(Progress { step, ..Default::default() });
+    }
     if let Some(r) = line.strip_prefix("dlstatus:").or_else(|| line.strip_prefix("pmstatus:")) {
         let mut p = r.splitn(3, ':');
         let (_, pc, step) = (p.next()?, p.next()?, p.next().unwrap_or(""));
@@ -218,12 +222,54 @@ fn tail(t: &str) -> String {
 }
 
 fn spawn(mut c: Command) -> Result<Child, Error> {
-    c.env("LC_ALL", "C.UTF-8")
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    c.env("LC_ALL", "C.UTF-8").env("NO_COLOR", "1").stdin(Stdio::null());
     c.spawn().map_err(|e| Error::Failed(e.to_string()))
+}
+
+/// Where a change writes its words. On Linux that is a file without a name instead of a pipe: when
+/// FluidStore ends early, a package manager can finish its work, where a closed pipe would end it halfway.
+fn paper() -> Option<(std::fs::File, std::fs::File)> {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let name = format!("fluidstore-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed));
+    let p = std::env::temp_dir().join(name);
+    let mut o = std::fs::OpenOptions::new();
+    o.append(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let w = o.open(&p).ok()?;
+    let r = std::fs::File::open(&p);
+    let _ = std::fs::remove_file(&p);
+    Some((w, r.ok()?))
+}
+
+/// Reads such a file while it grows, until the program that writes it has ended.
+struct Follow(std::fs::File, std::sync::Arc<AtomicBool>);
+impl Read for Follow {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let over = self.1.load(Ordering::Acquire);
+            let n = self.0.read(b)?;
+            if n > 0 || over {
+                return Ok(n);
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+}
+
+/// Another program is changing the system's packages. Its own words are about files nobody knows.
+fn plain_words(why: String) -> String {
+    let w = why.to_lowercase();
+    if ["could not get lock", "unable to acquire the dpkg", "unable to lock", "system management is locked"]
+        .iter()
+        .any(|x| w.contains(x))
+    {
+        return "Another program is changing your system's packages. Try again when it is done.".into();
+    }
+    why
 }
 
 fn last(text: &str) -> String {
@@ -302,7 +348,7 @@ impl Runner for System {
             return Err(Error::Missing(plan.program.clone()));
         }
         let mut c = command(&plan.program);
-        c.args(&plan.args);
+        c.args(&plan.args).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = spawn(c)?;
         // Both pipes are read on their own threads: a full pipe would otherwise stop the tool.
         let (out, err) = (collect(child.stdout.take().unwrap()), collect(child.stderr.take().unwrap()));
@@ -351,10 +397,24 @@ impl Runner for System {
             command(&plan.program)
         };
         c.args(&plan.args);
-        let mut child = spawn(c)?;
+        let over = std::sync::Arc::new(AtomicBool::new(false));
+        let mut child;
+        let pipes: [(bool, Box<dyn Read + Send>); 2] = match (paper(), paper()) {
+            (Some((out, a)), Some((err, b))) => {
+                c.stdout(out).stderr(err);
+                child = spawn(c)?;
+                [(false, Box::new(Follow(a, over.clone()))), (true, Box::new(Follow(b, over.clone())))]
+            }
+            _ => {
+                c.stdout(Stdio::piped()).stderr(Stdio::piped());
+                child = spawn(c)?;
+                [
+                    (false, Box::new(child.stdout.take().unwrap())),
+                    (true, Box::new(child.stderr.take().unwrap())),
+                ]
+            }
+        };
         let (tx, rx) = std::sync::mpsc::channel::<(bool, String)>();
-        let pipes: [(bool, Box<dyn Read + Send>); 2] =
-            [(false, Box::new(child.stdout.take().unwrap())), (true, Box::new(child.stderr.take().unwrap()))];
         // Progress bars rewrite their line with a carriage return, so split on that too.
         let readers = pipes.map(|(is_err, mut out)| {
             let tx = tx.clone();
@@ -416,10 +476,12 @@ impl Runner for System {
             if stop.load(Ordering::Relaxed) && !plan.admin {
                 let _ = child.kill();
                 let _ = child.wait();
+                over.store(true, Ordering::Release);
                 return Err(Error::Stopped);
             }
             std::thread::sleep(Duration::from_millis(40));
         };
+        over.store(true, Ordering::Release);
         // A program left running in the background can hold a pipe open, so don't wait for that forever.
         let end = Instant::now();
         while readers.iter().any(|r| !r.is_finished()) && end.elapsed() < Duration::from_millis(1500) {
@@ -455,7 +517,7 @@ impl Runner for System {
                 Err(Error::Failed(if why.is_empty() {
                     format!("{} stopped with an error.", plan.program)
                 } else {
-                    why
+                    plain_words(why)
                 }))
             }
         }
@@ -820,6 +882,29 @@ mod tests {
             read_progress("pmstatus:pigment:50.0:Unpacking pigment").unwrap().step,
             "Unpacking pigment"
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_change_outlives_the_window_and_says_everything() {
+        let plan = |s: &str| Plan::new("sh", &["-c", s]);
+        let (run, mut out) = (System::default(), String::new());
+        run.change(
+            &plan("echo one; sleep 0.2; echo two >&2; printf three; readlink /proc/$$/fd/1"),
+            &mut |p| out.push_str(&p.out),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(["one", "two", "three"].iter().all(|w| out.contains(w)), "{out}");
+        assert!(out.contains("(deleted)") && !out.contains("pipe:"), "{out}");
+        let e = run.change(
+            &plan("echo 'E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1 (apt-get)' >&2; exit 100"),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        );
+        assert!(e.unwrap_err().to_string().starts_with("Another program is changing"));
+        let l = "Waiting for cache lock: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 7 (apt-get)... 3s";
+        assert!(read_progress(l).unwrap().step.starts_with("Waiting for another program"));
     }
 
     #[test]

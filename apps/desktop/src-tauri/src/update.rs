@@ -93,7 +93,10 @@ fn detect(app: &AppHandle) -> InstallInfo {
                 return m("obs", Some("pkexec zypper -n update fluidstore"));
             }
             if exists("/etc/apt/sources.list.d/fluidstore.list") {
-                return m("apt", Some("pkexec apt-get install -y --only-upgrade fluidstore"));
+                return m(
+                    "apt",
+                    Some("pkexec apt-get -o DPkg::Lock::Timeout=900 install -y --only-upgrade fluidstore"),
+                );
             }
             // A .deb/.rpm installed directly: the Tauri updater installs the new
             // package through PolicyKit.
@@ -246,11 +249,24 @@ async fn check_inner(
 #[tauri::command]
 pub async fn update_install(app: AppHandle, channel: String) -> Result<(), String> {
     let info = detect(&app);
-    match info.method.as_str() {
-        "direct" | "portable" => {}
-        _ => return run_manager(&app, &info).await,
-    }
-    install_direct(&app, &channel, &info).await
+    let r = match info.method.as_str() {
+        "direct" | "portable" => install_direct(&app, &channel, &info).await,
+        _ => run_manager(&app, &info).await,
+    };
+    app.state::<crate::Engine>().remain();
+    r
+}
+
+/// FluidStore restarts itself after an update. A change that is still running would lose its window,
+/// so this waits for all of them. From then on no new one starts.
+async fn quiet(app: &AppHandle) {
+    let e = app.state::<crate::Engine>().inner().clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        while !e.leave() {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+    })
+    .await;
 }
 
 /// Run the package manager's own update command and stream its output as progress.
@@ -264,6 +280,7 @@ async fn run_manager(app: &AppHandle, info: &InstallInfo) -> Result<(), String> 
         let mut parts = cmd.split_whitespace();
         let prog = parts.next().ok_or("empty command")?;
         let args: Vec<&str> = parts.collect();
+        quiet(app).await;
         let _ = app.emit("update-progress", 10);
         let out = std::process::Command::new(prog)
             .args(&args)
@@ -310,6 +327,7 @@ async fn install_direct(app: &AppHandle, channel: &str, info: &InstallInfo) -> R
         .map_err(|e| e.to_string())?;
     // The updater already checked the minisign signature. Also require the GPG-signed checksum.
     verify_download(&version, &file, &bytes).await?;
+    quiet(app).await;
     backup_data(app, &version)?;
     up.install(bytes).map_err(|e| format!("Install failed, nothing was changed: {e}"))?;
     app.restart();
@@ -368,6 +386,7 @@ mod portable {
             .await
             .map_err(|e| e.to_string())?;
         verify_download(version, file, &bytes).await?;
+        super::quiet(app).await;
         backup_data(app, version)?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).map_err(|e| e.to_string())?;

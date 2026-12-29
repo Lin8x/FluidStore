@@ -84,9 +84,9 @@ static TOOLS: &[Tool] = &[
     Tool { id: "apt", name: "APT", kind: Kind::System, program: "apt-get", can: &[Search, List, Updates, Install, Update, Remove, Info, Hold, Refresh], admin: true,
         installed: &["dpkg-query", "-W", "-f=${db:Status-Abbrev}\\t${binary:Package}\\t${Version}\\t${binary:Summary}\\n"],
         updates: &["apt", "list", "--upgradable"], search: &["apt-cache", "search", "--", "{q}"],
-        install: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "-y", "--", "{id}"], exact: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "-y", "--allow-downgrades", "--", "{id}={version}"], update: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install", "--only-upgrade", "-y", "--", "{id}"],
-        update_all: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "upgrade", "--with-new-pkgs", "-y"],
-        remove: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "remove", "-y", "--", "{id}"], purge: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "purge", "-y", "--", "{id}"], held: &["apt-mark", "showhold"], hold: &["apt-mark", "hold", "--", "{id}"], unhold: &["apt-mark", "unhold", "--", "{id}"], info: &["apt-cache", "show", "--no-all-versions", "--", "{id}"], refresh: &["apt-get", "update"], parse: apt, ..NONE },
+        install: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "-o", "DPkg::Lock::Timeout=900", "install", "-y", "--", "{id}"], exact: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "-o", "DPkg::Lock::Timeout=900", "install", "-y", "--allow-downgrades", "--", "{id}={version}"], update: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "-o", "DPkg::Lock::Timeout=900", "install", "--only-upgrade", "-y", "--", "{id}"],
+        update_all: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "-o", "DPkg::Lock::Timeout=900", "upgrade", "--with-new-pkgs", "-y"],
+        remove: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "-o", "DPkg::Lock::Timeout=900", "remove", "-y", "--", "{id}"], purge: &["apt-get", "-o", "DPkg::Options::=--force-confdef", "-o", "DPkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "-o", "DPkg::Lock::Timeout=900", "purge", "-y", "--", "{id}"], held: &["apt-mark", "showhold"], hold: &["apt-mark", "hold", "--", "{id}"], unhold: &["apt-mark", "unhold", "--", "{id}"], info: &["apt-cache", "show", "--no-all-versions", "--", "{id}"], refresh: &["apt-get", "update"], parse: apt, ..NONE },
     Tool { id: "dnf", name: "DNF", kind: Kind::System, program: "dnf", can: FULL, admin: true, ok: &[100],
         installed: &["rpm", "-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{SUMMARY}\\n"],
         updates: &["dnf", "-q", "check-update"], search: &["dnf", "-q", "search", "{q}"],
@@ -1014,7 +1014,7 @@ mod tests {
             get("apt").unwrap().act(&Action::Install { id: "pigment".into(), origin: "".into() }).unwrap();
         assert_eq!(
             (p.program.as_str(), p.args.join(" ").as_str(), p.admin),
-            ("apt-get", "-o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold -o APT::Status-Fd=1 install -y -- pigment", true)
+            ("apt-get", "-o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold -o APT::Status-Fd=1 -o DPkg::Lock::Timeout=900 install -y -- pigment", true)
         );
         let p = get("flatpak")
             .unwrap()

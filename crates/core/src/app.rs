@@ -25,6 +25,8 @@ pub struct App {
     /// One change at a time per tool: two copies of a package manager would block each other.
     busy: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     stops: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// FluidStore is about to restart, so nothing new starts.
+    leaving: AtomicBool,
     /// Where big lists are kept, and the Android catalog once it has been read.
     cache: Option<PathBuf>,
     apks: Mutex<Option<Arc<Vec<fdroid::Apk>>>>,
@@ -88,6 +90,7 @@ impl App {
             seen: Default::default(),
             busy: Default::default(),
             stops: Default::default(),
+            leaving: Default::default(),
             alone: Default::default(),
             phone: None,
         }
@@ -842,7 +845,13 @@ impl App {
         let (job, src, id) =
             (text(a, "job").to_string(), text(a, "source").to_string(), text(a, "id").to_string());
         let stop = Arc::new(AtomicBool::new(false));
-        self.stops.lock().unwrap().insert(job.clone(), stop.clone());
+        {
+            let mut l = self.stops.lock().unwrap();
+            if self.leaving.load(Ordering::Relaxed) {
+                return Err(Error::Failed("FluidStore is restarting. Try again in a moment.".into()));
+            }
+            l.insert(job.clone(), stop.clone());
+        }
         // Android shows one question at a time, so on a phone everything takes turns.
         let lane = if self.phone.is_some() {
             "android".into()
@@ -901,6 +910,19 @@ impl App {
             self.store.note(what, &src, &id, name);
         }
         r
+    }
+
+    /// Whether FluidStore may restart now: only when no change is running. If so, no new one starts either.
+    pub fn leave(&self) -> bool {
+        let l = self.stops.lock().unwrap();
+        let ok = l.is_empty();
+        self.leaving.store(ok, Ordering::Relaxed);
+        ok
+    }
+
+    /// The restart didn't happen after all.
+    pub fn remain(&self) {
+        self.leaving.store(false, Ordering::Relaxed);
     }
 
     /// A change through a package manager.
@@ -2431,7 +2453,13 @@ mod tests {
             let l = a.call("installed", &json!({})).unwrap();
             l["packages"].as_array().unwrap().iter().filter(|p| p["source"] == "web").count()
         };
-        a.job(&w("install"), &mut |_| {}).unwrap();
+        // Nothing starts while FluidStore restarts, and it doesn't restart while something runs.
+        assert!(a.leave() && a.job(&w("install"), &mut |_| {}).is_err());
+        a.remain();
+        let mut free = true;
+        a.job(&w("install"), &mut |_| free &= a.leave()).unwrap();
+        assert!(a.leave());
+        a.remain();
         assert_eq!(web(), 1);
         a.call("open", &w("")).unwrap();
         let mut held = std::mem::take(&mut *log.lock().unwrap());
