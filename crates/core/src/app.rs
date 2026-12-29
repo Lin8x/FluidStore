@@ -1420,7 +1420,7 @@ impl App {
                                     true,
                                     "Published by its maker",
                                     if site.is_empty() {
-                                        "Flathub checked that".into()
+                                        "Flathub checked who publishes it".into()
                                     } else {
                                         format!("Flathub checked that they own {site}")
                                     },
@@ -1440,51 +1440,51 @@ impl App {
                     from.push(("Published on".into(), text(a, "origin").into()));
                 }
                 from.push(("Base system".into(), run.into()));
-                l.push(fact(
-                    true,
-                    "Downloads are signed",
-                    "Flatpak checks the signature of the place it comes from",
-                ));
+                if hub {
+                    l.push(fact(
+                        true,
+                        "Downloads are signed",
+                        "Flatpak checks Flathub's signature before it installs anything",
+                    ));
+                }
                 v = reach::page(v, l, from);
                 v
             }
             "snap" => {
                 let id = crate::source::check_id(id)?;
-                let info = if full {
-                    self.runner.read(&Plan::new("snap", &["info", id]), WAIT).unwrap_or_default()
+                // The Snap Store knows the maker and what the app wants, also before it is here.
+                let info: Value = if full || !here {
+                    let u = format!(
+                        "https://api.snapcraft.io/v2/snaps/info/{id}?fields=publisher,license,store-url,confinement,snap-yaml"
+                    );
+                    serde_json::from_str(&self.runner.fetch(&u, None).unwrap_or_default()).unwrap_or_default()
                 } else {
-                    String::new()
+                    Value::Null
                 };
-                let line = |k: &str| {
-                    info.lines().find_map(|l| l.strip_prefix(k)).map(str::trim).unwrap_or("").to_string()
-                };
+                let new = &info["channel-map"][0];
                 let has = |l: &str| l.split_whitespace().next() == Some(id);
-                let list = if here {
-                    self.runner.read(&Plan::new("snap", &["list", id]), WAIT).unwrap_or_default()
+                let classic = if here {
+                    let list = self.runner.read(&Plan::new("snap", &["list", id]), WAIT).unwrap_or_default();
+                    list.lines().any(|l| has(l) && l.contains("classic"))
                 } else {
-                    String::new()
+                    new["confinement"] == "classic"
                 };
-                let classic = list.lines().any(|l| has(l) && l.contains("classic"))
-                    || (!here
-                        && info.lines().any(|l| {
-                            l.trim_start().starts_with("latest/stable") && l.trim_end().ends_with("classic")
-                        }));
-                let mut v = if here || classic {
-                    let out = if classic {
-                        String::new()
-                    } else {
-                        self.runner.read(&Plan::new("snap", &["connections", id]), WAIT)?
-                    };
-                    reach::snap(&out, classic)
+                let mut v = if classic {
+                    reach::snap("", true)
+                } else if here {
+                    reach::snap(&self.runner.read(&Plan::new("snap", &["connections", id]), WAIT)?, false)
+                } else if let Some(y) = new["snap-yaml"].as_str() {
+                    reach::snap_wants(y)
                 } else {
                     json!({ "box": "snap", "perms": Value::Null })
                 };
                 if !full {
                     return Ok(v);
                 }
-                let by = line("publisher:");
-                let sure = by.ends_with("**") || by.ends_with('✓') || by.ends_with('*');
-                let l = vec![
+                let maker = &info["snap"]["publisher"];
+                let by = text(maker, "display-name");
+                let sure = matches!(text(maker, "validation"), "verified" | "starred");
+                let mut l = vec![
                     if classic {
                         fact(
                             false,
@@ -1498,21 +1498,26 @@ impl App {
                             "Snap keeps it apart from your system and your other apps",
                         )
                     },
-                    if sure {
-                        fact(true, "The Snap Store checked the maker", by.trim_end_matches(['*', '✓']).trim())
-                    } else {
-                        fact(false, "The maker isn't checked", "Anyone can publish in the Snap Store")
-                    },
                     fact(true, "Downloads are signed", "Snap checks the store's signature"),
                 ];
+                if !by.is_empty() {
+                    l.insert(
+                        1,
+                        if sure {
+                            fact(true, "The Snap Store checked the maker", by)
+                        } else {
+                            fact(false, "The maker isn't checked", "Anyone can publish in the Snap Store")
+                        },
+                    );
+                }
                 v = reach::page(
                     v,
                     l,
                     vec![
-                        ("Maker".into(), by.trim_end_matches(['*', '✓']).trim().into()),
+                        ("Maker".into(), by.into()),
                         ("Published on".into(), "Snap Store".into()),
-                        ("License".into(), line("license:").replace("unset", "")),
-                        ("Page".into(), line("store-url:")),
+                        ("License".into(), text(&info["snap"], "license").replace("unset", "")),
+                        ("Page".into(), text(&info["snap"], "store-url").into()),
                     ],
                 );
                 v

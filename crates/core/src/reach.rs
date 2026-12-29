@@ -197,6 +197,26 @@ pub fn flatpak(c: &Context) -> Value {
     json!({ "box": "flatpak", "perms": r.rest(false), "files": files })
 }
 
+/// What one of Snap's plugs opens up.
+fn plug(name: &str) -> &'static [&'static str] {
+    match name {
+        "network" => &["net", "lan"],
+        "camera" => &["camera"],
+        "audio-record" | "pulseaudio" | "alsa" => &["mic"],
+        "location-observe" | "location-control" => &["location"],
+        "contacts-service" => &["contacts"],
+        "home" => &["home", "docs"],
+        "removable-media" => &["removable"],
+        "x11" | "unity7" => &["screen", "keys"],
+        "bluez" | "bluetooth-control" => &["bt"],
+        "opengl" => &["gpu"],
+        "raw-usb" | "block-devices" | "hidraw" => &["devices"],
+        "desktop" => &["picked", "notify"],
+        "snapd-control" | "docker" | "docker-support" => &["escape"],
+        _ => &[],
+    }
+}
+
 /// `snap connections <name>`: a dash in the third column means it is switched off.
 pub fn snap(out: &str, classic: bool) -> Value {
     if classic {
@@ -207,29 +227,50 @@ pub fn snap(out: &str, classic: bool) -> Value {
     let mut r = Reach::default();
     for l in out.lines().skip(1) {
         let c: Vec<&str> = l.split_whitespace().collect();
-        let [plug, name, slot, ..] = c[..] else { continue };
-        if name == "-" || slot == "-" {
+        let [name, to, slot, ..] = c[..] else { continue };
+        if to == "-" {
             continue;
         }
-        let plug = plug.split('[').next().unwrap_or(plug);
-        for k in match plug {
-            "network" => &["net", "lan"][..],
-            "camera" => &["camera"],
-            "audio-record" | "pulseaudio" | "alsa" => &["mic"],
-            "location-observe" | "location-control" => &["location"],
-            "contacts-service" => &["contacts"],
-            "calendar-service" => &[],
-            "home" => &["home", "docs"],
-            "removable-media" => &["removable"],
-            "x11" | "unity7" => &["screen", "keys"],
-            "bluez" | "bluetooth-control" => &["bt"],
-            "opengl" => &["gpu"],
-            "raw-usb" | "block-devices" | "hidraw" => &["devices"],
-            "desktop" => &["picked", "notify"],
-            "snapd-control" | "docker" | "docker-support" => &["escape"],
-            _ => &[],
-        } {
-            r.put(k, YES, plug);
+        let name = name.split('[').next().unwrap_or(name);
+        for k in plug(name) {
+            // Wanted, but not connected: the words stay, so the page can say so.
+            r.put(k, if slot == "-" { NO } else { YES }, name);
+        }
+    }
+    json!({ "box": "snap", "perms": r.rest(false) })
+}
+
+/// Before a snap is here: what its `snap.yaml` asks for. Snap connects the usual plugs by itself. For the
+/// others the store or the person decides, so those stay a "maybe".
+pub fn snap_wants(yaml: &str) -> Value {
+    let auto = ["network", "home", "x11", "unity7", "opengl", "desktop"];
+    let mut r = Reach::default();
+    // How far in the "plugs:" line is, and how far in its own names are.
+    let (mut at, mut names): (Option<usize>, Option<usize>) = (None, None);
+    let mut add = |w: &str| {
+        let w = w.trim().trim_matches(['"', '\'']);
+        for k in plug(w) {
+            r.put(k, if auto.contains(&w) { YES } else { ASK }, w);
+        }
+    };
+    for l in yaml.lines().filter(|l| !l.trim().is_empty()) {
+        let (t, far) = (l.trim(), l.len() - l.trim_start().len());
+        if let Some(rest) = t.strip_prefix("plugs:") {
+            (at, names) = (Some(far), None);
+            rest.trim().trim_matches(['[', ']']).split(',').for_each(&mut add);
+            continue;
+        }
+        let Some(n) = at else { continue };
+        if far < n || (far == n && !t.starts_with("- ")) {
+            at = None;
+        } else if let Some(w) = t.strip_prefix("- ") {
+            add(w);
+        } else if *names.get_or_insert(far) == far {
+            // "camera:", or "my-name: camera"
+            let (k, v) = t.split_once(':').unwrap_or((t, ""));
+            add(if v.trim().is_empty() { k } else { v });
+        } else if let Some(w) = t.strip_prefix("interface:") {
+            add(w);
         }
     }
     json!({ "box": "snap", "perms": r.rest(false) })
@@ -435,8 +476,17 @@ mod tests {
         let out = "Interface  Plug  Slot  Notes\ncamera  x:camera  -  -\naudio-record  x:audio-record  :audio-record  -\nhome  x:home  :home  -\ncontent[gtk]  x:gtk  gtk:gtk  -\nmpris  -  x:mpris  -\n";
         let v = snap(out, false);
         assert_eq!([at(&v, "camera"), at(&v, "mic"), at(&v, "home"), at(&v, "net")], [NO, YES, YES, NO]);
+        assert_eq!(v["perms"]["camera"][1], "camera", "it wants it, but it isn't connected");
         let c = snap(out, true);
         assert_eq!((c["box"].as_str().unwrap(), at(&c, "camera")), ("classic", YES));
+    }
+
+    #[test]
+    fn a_snap_says_what_it_wants_before_it_is_here() {
+        let y = "name: x\ndescription: |\n  Uses plugs: camera\napps:\n  x:\n    plugs:\n    - network\n    - audio-record\n    slots:\n    - docker\n  y:\n    plugs: [home, 'bluez']\nplugs:\n  usb:\n    interface: raw-usb\n    target: camera\nslots:\n  camera:\n";
+        let v = snap_wants(y);
+        assert_eq!([at(&v, "net"), at(&v, "home"), at(&v, "mic"), at(&v, "bt")], [YES, YES, ASK, ASK]);
+        assert_eq!([at(&v, "devices"), at(&v, "camera"), at(&v, "escape")], [ASK, NO, NO]);
     }
 
     #[test]
