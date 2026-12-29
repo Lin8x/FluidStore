@@ -1,7 +1,7 @@
 {
   "name": "fluidstore-web",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.7.1",
   "type": "module",
   "scripts": {
     "test": "node tests/e2e.mjs"
