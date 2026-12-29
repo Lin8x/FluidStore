@@ -7,11 +7,12 @@
   "approved_version": null,
   "approved_commit": null,
   "stands_for": [
-    "web/app/permissions.js"
+    "web/app/reach.js"
   ],
   "superseded_by": null,
   "notes": [
     "Draft 1, 2026-12-26. Dan asked for it: \"include a permissions thing for each page, so we can see what each thing access, their security level, etc. kinda like what android or graphene os or fdroid showcases, but in much more depth and detail (make mockup for me for this)\".",
-    "styles.css, glyphs.js, themes.js and art.js are copies from the app and the first mockup. page.js and page.css are new."
+    "styles.css, glyphs.js, themes.js and art.js are copies from the app and the first mockup. page.js and page.css are new.",
+    "Built 2026-12-29 because Dan asked where the security details were and to release them with the rest. Dan has not said anything about this mockup itself, so it stays a draft. Left out, because no source has real data for it: use over time, trackers, known holes, and what changed between versions."
   ]
 }

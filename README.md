@@ -142,4 +142,4 @@ There is a command-line version too: `cargo run -p fluidstore-cli -- help`.
 
 ## License
 
-[Apache-2.0](LICENSE). Interface icons from [Lucide](https://lucide.dev) (ISC).
+[Apache-2.0](LICENSE). Interface icons from [Phosphor](https://phosphoricons.com) (MIT).

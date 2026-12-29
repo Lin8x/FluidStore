@@ -113,6 +113,9 @@ impl<R: Runtime> Phone for Android<R> {
     fn open(&self, id: &str) -> Result<(), Error> {
         self.ask::<Value>("open", json!({ "id": id })).map(|_| ())
     }
+    fn page(&self, id: &str) -> Result<(), Error> {
+        self.ask::<Value>("page", json!({ "id": id })).map(|_| ())
+    }
     fn sites(&self) -> Result<Sites, Error> {
         self.ask("sites", json!({}))
     }

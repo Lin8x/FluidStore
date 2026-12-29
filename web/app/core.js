@@ -5,13 +5,13 @@ const FS = (() => {
   const T = window.__TAURI__, $ = (s, r = document) => r.querySelector(s), app = $("#app"), root = document.documentElement;
   const invoke = (c, a) => T.core.invoke(c, a), call = (cmd, args = {}) => invoke("call", { cmd, args });
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const g = (n) => `<svg class="g" viewBox="0 0 24 24" aria-hidden="true">${GLYPHS[n] || GLYPHS.box}</svg>`;
+  const g = (n) => `<svg class="g" viewBox="0 0 256 256" aria-hidden="true">${GLYPHS[n] || GLYPHS.box}</svg>`;
   const num = (n) => Number(n || 0).toLocaleString();
   const size = (b) => !b ? "" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " kB";
   const ago = (t) => { const s = Date.now() / 1000 - t, r = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }); return s < 3600 ? (s < 90 ? "Just now" : r.format(-Math.round(s / 60), "minute")) : s < 86400 ? r.format(-Math.round(s / 3600), "hour") : s < 86400 * 45 ? r.format(-Math.round(s / 86400), "day") : s < 86400 * 540 ? r.format(-Math.round(s / 2629800), "month") : r.format(-Math.round(s / 31557600), "year"); };
   const plain = (n) => String(n || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
-  const C = { blue: ["#5db4ff", "#0a62e0"], green: ["#6be08f", "#149a48"], teal: ["#4fe3d0", "#078f8a"], orange: ["#ffbd5a", "#f0760f"], red: ["#ff8b7a", "#df3230"], purple: ["#b196ff", "#6a3fe0"], pink: ["#ff9cc4", "#dc3a7c"], indigo: ["#8d9bff", "#3d46d4"], ink: ["#5f6a80", "#1c2231"], gold: ["#ffe07a", "#e79a10"], sky: ["#a4e0ff", "#2f8fe0"], brown: ["#d9a877", "#8a4f22"] };
+  const C = { blue: ["#2f95ff", "#0a78f0"], green: ["#3fd069", "#28b04e"], teal: ["#33c3c0", "#169c9c"], orange: ["#ffa62e", "#f58500"], red: ["#ff5d53", "#ea382e"], purple: ["#9a6bf5", "#7c48dd"], pink: ["#ff5b86", "#ea2f62"], indigo: ["#706ef0", "#524fd3"], ink: ["#7d8492", "#575e6b"], gold: ["#ffc93a", "#eda50b"], sky: ["#5cc6fb", "#249fe4"], brown: ["#b98d65", "#92683f"] };
   // What a thing is. Search and every list are organized by these.
   const TYPES = { app: ["Apps", "app-window", "blue"], game: ["Games", "gamepad-2", "purple"], addon: ["Add-ons", "puzzle", "orange"], cli: ["Command line", "terminal", "ink"], container: ["Containers", "server", "teal"], web: ["Web apps", "globe", "sky"], android: ["Android apps", "smartphone", "green"], package: ["System parts", "package", "brown"], firmware: ["Firmware", "cpu", "gold"] };
   const KINDS = { apps: "App stores", system: "System packages", firmware: "Firmware", dev: "Developer tools", servers: "Containers", releases: "Releases and links" };
@@ -107,7 +107,7 @@ const FS = (() => {
     if ((i.startsWith("/") || i.startsWith("phone:") || i.startsWith("https://") && (HOSTS.test(i) || (S.droid?.repos || []).some((x) => i.startsWith(x.url)))) && local[i] !== "") return `<span class="ic shp"${z}><img ${local[i] ? `src="${local[i]}"` : `data-p="${esc(i)}"`} alt="" data-fall="${esc(c.key || "")}"></span>`;
     if (i.startsWith("web:")) return `<span class="ic letter"${s ? ` style="--s:${s}px;` : ' style="'}--c1:color-mix(in srgb,#${i.slice(4)} 82%,#fff);--c2:#${i.slice(4)}"><b>${esc([...c.name][0].toUpperCase())}</b></span>`;
     const h = [...(c.name || "x")].reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 7), k = Object.values(C)[h % 11], t = TYPES[c.type] || TYPES.app, [a, b, f] = c.type === "cli" ? ["#333c50", "#12161f", k[0]] : c.type === "package" ? ["#ffffff", "#dde3ec", "#8a5a2c"] : [k[0], k[1], "#fff"];
-    return `<span class="ic none" style="--c1:${a};--c2:${b};--gi:${f};${s ? `--s:${s}px` : ""}"><svg viewBox="0 0 24 24">${GLYPHS[t[1]]}</svg></span>`;
+    return `<span class="ic none" style="--c1:${a};--c2:${b};--gi:${f};${s ? `--s:${s}px` : ""}"><svg viewBox="0 0 256 256">${GLYPHS[t[1]]}</svg></span>`;
   }
   /** Fetches an icon and gives it the shape all of them have. A few at a time, each one once. */
   const line = [], going = {}; let busy = 0;
@@ -120,7 +120,7 @@ const FS = (() => {
   const see = new IntersectionObserver((e) => e.forEach(async (x) => { if (!x.isIntersecting) return; see.unobserve(x.target); const p = x.target.dataset.p; if (!p) return; const v = local[p] ?? await shaped(p); if (v) x.target.src = v; else fall(x.target); }), { rootMargin: "300px" });
   function fall(img) { const w = img.closest(".ic"), c = REG[img.dataset.fall] || { name: img.dataset.fall || "x", type: "app" }; if (!w) return; const d = document.createElement("div"); d.innerHTML = icon({ ...c, icon: "" }); d.firstChild.style.setProperty("--s", w.style.getPropertyValue("--s") || ""); w.replaceWith(d.firstChild); }
   document.addEventListener("error", (e) => { if (e.target.tagName === "IMG" && "fall" in e.target.dataset) fall(e.target); else if (e.target.closest?.(".shots")) e.target.closest("figure").remove(); }, true);
-  const tile = (gl, c, s = 32) => `<span class="ic tl" style="--c1:${C[c][0]};--c2:${C[c][1]};--s:${s}px"><svg viewBox="0 0 24 24">${GLYPHS[gl]}</svg></span>`;
+  const tile = (gl, c, s = 32) => `<span class="ic tl" style="--c1:${C[c][0]};--c2:${C[c][1]};--s:${s}px"><svg viewBox="0 0 256 256">${GLYPHS[gl]}</svg></span>`;
   const stile = (id, z = 32) => tile(...(LOOK[id] || "box ink").split(" "), z);
 
   return { phone, T, $, app, root, invoke, call, esc, g, num, size, ago, plain, C, TYPES, KINDS, LOOK, ABOUT, PLANNED, CATS, S, REG, keyOf, card, src, enabled, active, rank, own, best, updOf, setInstalled, fluidPkg, FRESH, settle, droid, ours, found, NEWS, covers, repoOn, loadInstalled, loadUpdates, loadFluid, loadDroid, list, keep, save, saveCats, icon, see, tile, stile };

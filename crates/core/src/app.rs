@@ -6,7 +6,7 @@ use crate::source::{Action, Can, Error, Package, Plan, Query, Source};
 use crate::store::Store;
 use crate::{
     addons, android, assets, auto, catalog, desktop, fdroid, flatpak, fluid, github, info, log, merge, phone,
-    run, sources, tools, version, web,
+    reach, run, sources, tools, version, web,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -28,6 +28,8 @@ pub struct App {
     /// Where big lists are kept, and the Android catalog once it has been read.
     cache: Option<PathBuf>,
     apks: Mutex<Option<Arc<Vec<fdroid::Apk>>>>,
+    /// What Android listed last. Reading it again takes a second or two.
+    seen: Mutex<Vec<phone::Installed>>,
     /// Set when FluidStore runs on Android itself.
     phone: Option<Box<dyn phone::Phone>>,
     /// Nobody is there to type a password, so never ask for one.
@@ -83,6 +85,7 @@ impl App {
             store: Store::open(file),
             cache,
             apks: Default::default(),
+            seen: Default::default(),
             busy: Default::default(),
             stops: Default::default(),
             alone: Default::default(),
@@ -140,15 +143,26 @@ impl App {
                 } else {
                     android::state(&*self.runner)
                 };
-                let l = self.apks();
-                v["apps"] = json!(l.len());
-                v["groups"] = match text(a, "q") {
-                    "" if !text(a, "src").is_empty() => fdroid::of(&l, text(a, "src"), text(a, "group")),
-                    "" => fdroid::browse(&l, text(a, "group"), 6),
-                    q => json!([{ "group": "Found", "apps": merge::merge(fdroid::search(&l, q)) }]),
-                };
+                if text(a, "q").is_empty() && text(a, "src").is_empty() && text(a, "group").is_empty() {
+                    (v["apps"], v["groups"]) = self.front();
+                } else {
+                    let l = self.apks();
+                    v["apps"] = json!(l.len());
+                    v["groups"] = match text(a, "q") {
+                        "" if !text(a, "src").is_empty() => fdroid::of(&l, text(a, "src"), text(a, "group")),
+                        "" => fdroid::browse(&l, text(a, "group"), 6),
+                        q => json!([{ "group": "Found", "apps": merge::merge(fdroid::search(&l, q)) }]),
+                    };
+                }
                 v["repos"] = json!(self.repos());
                 Ok(v)
+            }
+            // Reads the big list ahead of time, so nothing has to wait for it later.
+            "warm" => Ok(json!(self.apks().len())),
+            "reach" => self.reach(a, true),
+            "reach_all" => Ok(self.reach_all(a)),
+            "app_page" => {
+                self.phone()?.page(&self.package_name(text(a, "source"), text(a, "id"))?).map(|_| Value::Null)
             }
             "repo_add" => {
                 let new = fdroid::meet(&*self.runner, text(a, "url"))?;
@@ -392,7 +406,7 @@ impl App {
         l.extend(self.androids());
         l.extend(addons::here(&self.store.get("links")));
         if let Some(p) = &self.phone {
-            match p.list() {
+            match self.list(p.as_ref()) {
                 Ok(x) => l.extend(phone::here(&x, &self.apks(), &self.store.get("links"))),
                 Err(e) => {
                     problems.push(json!({ "source": "android", "name": "Android", "why": e.to_string() }))
@@ -417,7 +431,7 @@ impl App {
         let saved = self.store.get("links");
         l.extend(android::updates(&self.androids(), &self.apks(), &saved));
         if let Some(p) = &self.phone {
-            l.extend(phone::updates(&p.list().unwrap_or_default(), &self.apks(), &saved));
+            l.extend(phone::updates(&self.list(p.as_ref()).unwrap_or_default(), &self.apks(), &saved));
         }
         l.extend(addons::updates(&*self.runner, &addons::here(&saved), &saved));
         for (mut p, repo) in self.links_here() {
@@ -1287,6 +1301,379 @@ impl App {
         .clone()
     }
 
+    /// The first page of Android apps. It is kept as it was, so it is there at once the next time.
+    fn front(&self) -> (Value, Value) {
+        let Some(dir) = &self.cache else { return (json!(0), json!([])) };
+        let (at, mark) = (dir.join("android-front.json"), fdroid::mark(dir, &self.repos()));
+        let ready = self.apks.try_lock().is_ok_and(|g| g.is_some());
+        if !ready {
+            let old = std::fs::read(&at).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+            if let Some(v) = old.filter(|v| v["mark"] == mark.as_str()) {
+                return (v["apps"].clone(), v["groups"].clone());
+            }
+        }
+        let l = self.apks();
+        let (n, groups) = (json!(l.len()), fdroid::browse(&l, "", 6));
+        if !l.is_empty() {
+            let _ = std::fs::write(&at, json!({ "mark": mark, "apps": n, "groups": groups }).to_string());
+        }
+        (n, groups)
+    }
+
+    fn list(&self, p: &dyn phone::Phone) -> Result<Vec<phone::Installed>, Error> {
+        let l = p.list()?;
+        self.seen.lock().unwrap().clone_from(&l);
+        Ok(l)
+    }
+
+    /// What one app can reach and where it comes from. `full` also asks the source about its maker.
+    fn reach(&self, a: &Value, full: bool) -> Result<Value, Error> {
+        use reach::fact;
+        let (src, id, here) = (text(a, "source"), text(a, "id"), a["here"] == true);
+        if let Some(p) = self.phone.as_ref().filter(|_| src != "web") {
+            if self.seen.lock().unwrap().is_empty() {
+                self.list(p.as_ref())?;
+            }
+            let pkg = self.package_name(src, id).unwrap_or_else(|_| id.into());
+            let have = self.seen.lock().unwrap().iter().find(|x| x.id == pkg).cloned();
+            return Ok(self.reach_android(src, id, have, p.sdk(), full));
+        }
+        if fdroid::is(src) {
+            return Ok(self.reach_android(src, id, None, 33, full));
+        }
+        let dev = text(a, "dev").to_string();
+        let name = source(src).map(|s| s.name().to_string()).unwrap_or_default();
+        let maker = |k: &str| vec![(k.to_string(), dev.clone()), ("Got from".to_string(), name.clone())];
+        Ok(match src {
+            "flatpak" => {
+                let hub = matches!(text(a, "origin"), "" | "flathub") && !id.contains('/');
+                let get = |what: &str| -> Value {
+                    let u = format!(
+                        "https://flathub.org/api/v2/{what}/{}",
+                        crate::source::check_id(id).unwrap_or("x")
+                    );
+                    let t = self.runner.fetch(&u, None).unwrap_or_default();
+                    serde_json::from_str(&t).unwrap_or_default()
+                };
+                let sum = if hub && (full || !here) { get("summary") } else { Value::Null };
+                let ctx = if here {
+                    reach::Context::installed(&self.runner.read(&flatpak::show(id)?, WAIT)?)
+                } else if sum["metadata"]["permissions"].is_object() {
+                    reach::Context::flathub(&sum["metadata"]["permissions"])
+                } else {
+                    return Err(Error::Failed(
+                        "Its source doesn't say what it can reach before it is installed.".into(),
+                    ));
+                };
+                let mut v = reach::flatpak(&ctx);
+                if !full {
+                    return Ok(v);
+                }
+                let escapes = v["perms"]["escape"][0] == "yes";
+                let mut l = vec![
+                    fact(
+                        true,
+                        "Runs in its own box",
+                        "Flatpak keeps it apart from your system and your other apps",
+                    ),
+                    if escapes {
+                        fact(
+                            false,
+                            "The box can be opened from inside",
+                            "It may start programs outside its box",
+                        )
+                    } else {
+                        fact(
+                            true,
+                            "The box can't be opened from inside",
+                            "It may not start programs outside its box",
+                        )
+                    },
+                ];
+                if v["perms"]["keys"][0] == "yes" {
+                    l.push(fact(
+                        false,
+                        "Can use the older X11",
+                        "Through X11, apps can see each other's windows and what you type",
+                    ));
+                }
+                let run = text(&sum["metadata"], "runtimeName");
+                if !run.is_empty() {
+                    let old = sum["metadata"]["runtimeIsEol"] == true;
+                    l.push(if old {
+                        fact(false, "Its base system gets no more fixes", run)
+                    } else {
+                        fact(true, "Its base system still gets fixes", run)
+                    });
+                }
+                let mut from = maker("Maker");
+                if hub {
+                    let m = &get("appstream")["metadata"];
+                    let sure = |k: &str| &m[format!("flathub::verification::{k}")];
+                    let yes = *sure("verified") == true || *sure("verified") == "true";
+                    let site = sure("website").as_str().unwrap_or("");
+                    if m.is_object() || !sum.is_null() {
+                        l.insert(
+                            0,
+                            if yes {
+                                fact(
+                                    true,
+                                    "Published by its maker",
+                                    if site.is_empty() {
+                                        "Flathub checked that".into()
+                                    } else {
+                                        format!("Flathub checked that they own {site}")
+                                    },
+                                )
+                            } else {
+                                fact(
+                                    false,
+                                    "Not confirmed by its maker",
+                                    "Flathub hasn't checked who publishes it. Often that is a volunteer",
+                                )
+                            },
+                        );
+                    }
+                    from.push(("Published on".into(), "Flathub".into()));
+                    from.push(("Build recipe".into(), format!("https://github.com/flathub/{id}")));
+                } else {
+                    from.push(("Published on".into(), text(a, "origin").into()));
+                }
+                from.push(("Base system".into(), run.into()));
+                l.push(fact(
+                    true,
+                    "Downloads are signed",
+                    "Flatpak checks the signature of the place it comes from",
+                ));
+                v = reach::page(v, l, from);
+                v
+            }
+            "snap" => {
+                let id = crate::source::check_id(id)?;
+                let info = if full {
+                    self.runner.read(&Plan::new("snap", &["info", id]), WAIT).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                let line = |k: &str| {
+                    info.lines().find_map(|l| l.strip_prefix(k)).map(str::trim).unwrap_or("").to_string()
+                };
+                let has = |l: &str| l.split_whitespace().next() == Some(id);
+                let list = if here {
+                    self.runner.read(&Plan::new("snap", &["list", id]), WAIT).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                let classic = list.lines().any(|l| has(l) && l.contains("classic"))
+                    || (!here
+                        && info.lines().any(|l| {
+                            l.trim_start().starts_with("latest/stable") && l.trim_end().ends_with("classic")
+                        }));
+                let mut v = if here || classic {
+                    let out = if classic {
+                        String::new()
+                    } else {
+                        self.runner.read(&Plan::new("snap", &["connections", id]), WAIT)?
+                    };
+                    reach::snap(&out, classic)
+                } else {
+                    json!({ "box": "snap", "perms": Value::Null })
+                };
+                if !full {
+                    return Ok(v);
+                }
+                let by = line("publisher:");
+                let sure = by.ends_with("**") || by.ends_with('✓') || by.ends_with('*');
+                let l = vec![
+                    if classic {
+                        fact(
+                            false,
+                            "No box around it",
+                            "It is a classic snap, so it can do everything you can do",
+                        )
+                    } else {
+                        fact(
+                            true,
+                            "Runs in its own box",
+                            "Snap keeps it apart from your system and your other apps",
+                        )
+                    },
+                    if sure {
+                        fact(true, "The Snap Store checked the maker", by.trim_end_matches(['*', '✓']).trim())
+                    } else {
+                        fact(false, "The maker isn't checked", "Anyone can publish in the Snap Store")
+                    },
+                    fact(true, "Downloads are signed", "Snap checks the store's signature"),
+                ];
+                v = reach::page(
+                    v,
+                    l,
+                    vec![
+                        ("Maker".into(), by.trim_end_matches(['*', '✓']).trim().into()),
+                        ("Published on".into(), "Snap Store".into()),
+                        ("License".into(), line("license:").replace("unset", "")),
+                        ("Page".into(), line("store-url:")),
+                    ],
+                );
+                v
+            }
+            "web" => {
+                let u = web::check(id)?;
+                let l = vec![
+                    fact(
+                        true,
+                        "Stays inside the browser",
+                        "It can do what the website can do in a browser, and nothing else",
+                    ),
+                    if u.starts_with("https://") {
+                        fact(true, "The connection is encrypted", "Others on your network can't read it")
+                    } else {
+                        fact(false, "The connection isn't encrypted", "Others on your network could read it")
+                    },
+                ];
+                reach::page(
+                    json!({ "box": "browser", "perms": Value::Null }),
+                    l,
+                    vec![("Website".into(), web::host(&u).into())],
+                )
+            }
+            "docker" => reach::page(
+                json!({ "box": "container", "perms": Value::Null }),
+                vec![
+                    fact(true, "Runs in a container", "It only sees the folders and ports you give it"),
+                    fact(false, "Anyone can publish there", "Look for official images or a maker you know"),
+                ],
+                maker("Maker"),
+            ),
+            _ => {
+                let admin = source(src).is_ok_and(|s| s.admin());
+                let v = reach::free(admin);
+                if !full {
+                    return Ok(v);
+                }
+                let mut l = vec![fact(
+                    false,
+                    "No box around it",
+                    "Like most programs, it can do everything you can do",
+                )];
+                let mut from = maker("Maker");
+                match src {
+                    "fluid" => {
+                        l.push(fact(
+                            true,
+                            "Signed by its maker",
+                            "FluidStore checks Lin8x's signature before it installs anything",
+                        ));
+                        l.push(fact(true, "Open source", "Anyone can read the code"));
+                        from = vec![
+                            ("Maker".into(), "Lin8x".into()),
+                            (
+                                "Source code".into(),
+                                fluid::get(id)
+                                    .map_or(String::new(), |f| format!("https://github.com/{}", f.repo)),
+                            ),
+                        ];
+                    }
+                    "link" => {
+                        l.push(fact(
+                            true,
+                            "The download is checked",
+                            "FluidStore compares it with the fingerprint its project or GitHub lists",
+                        ));
+                        l.push(fact(
+                            false,
+                            "Nobody else looked at it",
+                            "It comes straight from the project, without a store in between",
+                        ));
+                        from = vec![
+                            ("Maker".into(), id.split('/').next().unwrap_or("").into()),
+                            (
+                                "Source code".into(),
+                                github::repo(id).map_or(String::new(), |r| format!("https://github.com/{r}")),
+                            ),
+                        ];
+                    }
+                    "apt" | "dnf" | "zypper" | "pacman" | "apk" => {
+                        l.push(fact(
+                            true,
+                            "Packages are signed",
+                            format!("{name} checks the signature of the place they come from"),
+                        ));
+                        l.push(fact(
+                            false,
+                            "Installs as administrator",
+                            "Its install steps run with full rights",
+                        ));
+                    }
+                    "winget" | "scoop" | "choco" => l.push(fact(
+                        true,
+                        "The download is checked",
+                        format!("{name} compares it with the fingerprint in its catalog"),
+                    )),
+                    "npm" | "pipx" | "cargo" => l.push(fact(
+                        false,
+                        "Anyone can publish there",
+                        format!("Nobody at {name} looks at an app before it appears"),
+                    )),
+                    "kde" | "gnome" => l.push(fact(
+                        false,
+                        "Runs as part of your desktop",
+                        "An add-on can see and change what your desktop does",
+                    )),
+                    _ => {}
+                }
+                reach::page(v, l, from)
+            }
+        })
+    }
+
+    fn reach_android(
+        &self,
+        src: &str,
+        id: &str,
+        have: Option<phone::Installed>,
+        sdk: u32,
+        full: bool,
+    ) -> Value {
+        let apks = if full || have.is_none() { self.apks() } else { Default::default() };
+        let a = apks.iter().find(|a| a.id == id && fdroid::source(&a.repo) == src);
+        let asks =
+            have.as_ref().map(|h| h.asks.clone()).or(a.filter(|a| a.target > 0).map(|a| a.asks.clone()));
+        let v = asks
+            .map_or(json!({ "box": "android", "perms": Value::Null }), |l| reach::android(&l, have.as_ref()));
+        if !full {
+            return v;
+        }
+        let repos = self.repos();
+        let repo = a.and_then(|a| repos.iter().find(|r| r.id == a.repo)).map_or("", |r| r.name.as_str());
+        let (l, mut from) = reach::android_facts(a, have.as_ref(), repo, sdk);
+        if let Some(h) = &have {
+            from.insert(0, ("Installed by".into(), phone::origin(h).into()));
+        }
+        reach::page(v, l, from)
+    }
+
+    /// The short answer for many apps at once, in the same order. Nothing where it can't be told.
+    fn reach_all(&self, a: &Value) -> Value {
+        let l: Vec<Value> = a["apps"].as_array().into_iter().flatten().take(600).cloned().collect();
+        let (next, out) = (std::sync::atomic::AtomicUsize::new(0), Mutex::new(vec![Value::Null; l.len()]));
+        std::thread::scope(|t| {
+            for _ in 0..AT_ONCE.min(l.len()) {
+                t.spawn(|| {
+                    while let Some((i, mut x)) =
+                        Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|i| Some((i, l.get(i)?.clone())))
+                    {
+                        x["here"] = json!(true);
+                        if let Ok(v) = self.reach(&x, false) {
+                            out.lock().unwrap()[i] = v;
+                        }
+                    }
+                });
+            }
+        });
+        json!(out.into_inner().unwrap())
+    }
+
     fn androids(&self) -> Vec<Package> {
         if !android::ready(&*self.runner) {
             return vec![];
@@ -1315,8 +1702,25 @@ impl App {
                 return android::play_number(&*self.runner, tell, stop).map(|n| json!({ "number": n }))
             }
             "refresh" => {
-                if fdroid::refresh(&*self.runner, &dir, &self.repos(), tell, stop)? {
-                    *self.apks.lock().unwrap() = None;
+                // Every catalog shows its apps as soon as it is read, not only when the last one is.
+                let (repos, mut trouble) = (self.repos(), None);
+                let place = |a: &fdroid::Apk| repos.iter().position(|r| r.id == a.repo);
+                for r in repos.iter().filter(|r| r.on) {
+                    match fdroid::refresh(&*self.runner, &dir, std::slice::from_ref(r), tell, stop) {
+                        Ok(true) => {
+                            let mut l: Vec<_> =
+                                self.apks().iter().filter(|a| a.repo != r.id).cloned().collect();
+                            l.extend(fdroid::load(&dir, std::slice::from_ref(r)));
+                            l.sort_by_key(place);
+                            *self.apks.lock().unwrap() = Some(Arc::new(l));
+                        }
+                        Ok(false) => {}
+                        Err(Error::Stopped) => return Err(Error::Stopped),
+                        Err(e) => trouble = Some(e),
+                    }
+                }
+                if let Some(e) = trouble.filter(|_| self.apks().is_empty()) {
+                    return Err(e);
                 }
             }
             "install" | "update" => {
@@ -1961,6 +2365,10 @@ mod tests {
         }
         fn open(&self, id: &str) -> Result<(), Error> {
             self.0.lock().unwrap().push(format!("open {id}"));
+            Ok(())
+        }
+        fn page(&self, id: &str) -> Result<(), Error> {
+            self.0.lock().unwrap().push(format!("page {id}"));
             Ok(())
         }
         fn sites(&self) -> Result<phone::Sites, Error> {

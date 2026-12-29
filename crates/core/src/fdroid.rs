@@ -203,6 +203,11 @@ pub struct Apk {
     /// In how many languages it is described. Well-known apps have many.
     #[serde(default)]
     pub known: usize,
+    /// The Android version it was made for, and the permissions it asks for.
+    #[serde(default)]
+    pub target: u32,
+    #[serde(default)]
+    pub asks: Vec<String>,
 }
 
 type Text = HashMap<String, String>;
@@ -247,11 +252,18 @@ struct Manifest {
     version_code: u64,
     uses_sdk: Sdk,
     signer: Signer,
+    uses_permission: Vec<Named>,
+}
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Named {
+    name: String,
 }
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct Sdk {
     min_sdk_version: u32,
+    target_sdk_version: u32,
 }
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -318,6 +330,14 @@ fn slim(id: &str, repo: &Repo, e: Entry) -> Option<Apk> {
         id: id.into(),
         signer: v.manifest.signer.sha256.first().map(|s| s.to_lowercase()).unwrap_or_default(),
         added: m.added,
+        target: v.manifest.uses_sdk.target_sdk_version,
+        asks: v
+            .manifest
+            .uses_permission
+            .into_iter()
+            .map(|p| p.name)
+            .filter(|p| p.starts_with("android.permission.") && p.len() < 80)
+            .collect(),
         known: m.summary.len().max(m.description.len()),
         repo: repo.id.clone(),
         name: Some(cut(english(&m.name).trim(), 80)).filter(|n| !n.is_empty()).unwrap_or_else(|| id.into()),
@@ -396,10 +416,23 @@ pub fn read_index(r: impl Read, repo: &Repo) -> Result<Vec<Apk>, Error> {
     Index(repo).deserialize(&mut d).map_err(|e| Error::Unreadable(e.to_string()))
 }
 
+/// Grows when more is kept about each app, so a list from an older FluidStore is read again.
+const FORM: u32 = 2;
+
 #[derive(Serialize, Deserialize)]
 struct Saved {
     stamp: i64,
+    #[serde(default)]
+    form: u32,
     apps: Vec<Apk>,
+}
+
+/// Only the date of a saved list, without its apps.
+#[derive(Deserialize)]
+struct Stamp {
+    stamp: i64,
+    #[serde(default)]
+    form: u32,
 }
 
 fn saved_at(dir: &Path, repo: &Repo) -> PathBuf {
@@ -408,12 +441,24 @@ fn saved_at(dir: &Path, repo: &Repo) -> PathBuf {
 
 /// Everything saved from the last look, all catalogs that are on, in their order.
 pub fn load(dir: &Path, repos: &[Repo]) -> Vec<Apk> {
-    let all = repos
-        .iter()
-        .filter(|r| r.on)
-        .filter_map(|r| std::fs::read(saved_at(dir, r)).ok())
-        .filter_map(|b| serde_json::from_slice::<Saved>(&b).ok());
-    all.flat_map(|s| s.apps).collect()
+    let read = |r: &Repo| {
+        let b = std::fs::read(saved_at(dir, r)).ok()?;
+        serde_json::from_slice::<Saved>(&b).ok().map(|s| s.apps)
+    };
+    // One thread for each catalog: a phone needs a second or more for the big ones.
+    std::thread::scope(|s| {
+        let l: Vec<_> = repos.iter().filter(|r| r.on).map(|r| s.spawn(move || read(r))).collect();
+        l.into_iter().filter_map(|t| t.join().ok().flatten()).flatten().collect()
+    })
+}
+
+/// Which lists are saved right now. Changes whenever one of them does.
+pub fn mark(dir: &Path, repos: &[Repo]) -> String {
+    let when = |r: &Repo| {
+        let t = std::fs::metadata(saved_at(dir, r)).and_then(|m| m.modified()).ok()?;
+        t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_nanos())
+    };
+    repos.iter().filter(|r| r.on).map(|r| format!("{}@{} ", r.id, when(r).unwrap_or(0))).collect()
 }
 
 /// Gets the lists again when they changed. True when there is something new.
@@ -449,7 +494,8 @@ fn one(r: &dyn Runner, dir: &Path, repo: &Repo, tell: Tell, stop: &AtomicBool) -
     let stamp = e["timestamp"].as_i64().ok_or_else(|| bad("the catalog has no date"))?;
     let have = std::fs::read(saved_at(dir, repo))
         .ok()
-        .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
+        .and_then(|b| serde_json::from_slice::<Stamp>(&b).ok())
+        .filter(|s| s.form == FORM)
         .map(|s| s.stamp);
     // An older list than the one here would hide updates, so it is never taken.
     if have.is_some_and(|h| h >= stamp) {
@@ -472,7 +518,7 @@ fn one(r: &dyn Runner, dir: &Path, repo: &Repo, tell: Tell, stop: &AtomicBool) -
         let apps = read_index(std::fs::File::open(&tmp).map_err(|e| Error::Failed(e.to_string()))?, repo)?;
         let to = saved_at(dir, repo);
         let next = to.with_extension("new");
-        std::fs::write(&next, serde_json::to_vec(&Saved { stamp, apps }).unwrap_or_default())
+        std::fs::write(&next, serde_json::to_vec(&Saved { stamp, form: FORM, apps }).unwrap_or_default())
             .and_then(|_| std::fs::rename(&next, &to))
             .map_err(|e| Error::Failed(e.to_string()))
     });

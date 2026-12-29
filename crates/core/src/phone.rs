@@ -22,6 +22,11 @@ pub struct Installed {
     pub from: String,
     /// Has something to open.
     pub opens: bool,
+    /// The Android version it was made for, such as 35.
+    pub target: u32,
+    /// The permissions it asks for, and the ones it has.
+    pub asks: Vec<String>,
+    pub granted: Vec<String>,
 }
 
 /// What Android says about web apps.
@@ -64,6 +69,8 @@ pub trait Phone: Send + Sync {
     fn install(&self, file: &Path, stop: &AtomicBool) -> Result<String, Error>;
     fn remove(&self, id: &str, stop: &AtomicBool) -> Result<(), Error>;
     fn open(&self, id: &str) -> Result<(), Error>;
+    /// Opens Android's own page about an app, where its permissions are switched.
+    fn page(&self, id: &str) -> Result<(), Error>;
     /// Opens a market: or https: address in whatever app takes it.
     fn view(&self, url: &str) -> Result<(), Error>;
 }
@@ -106,7 +113,7 @@ fn twin<'a>(p: &Installed, apps: &'a [Apk]) -> Option<&'a Apk> {
 }
 
 /// Where an app that FluidStore can't manage came from, in words. Empty when nobody knows.
-fn origin(p: &Installed) -> &'static str {
+pub fn origin(p: &Installed) -> &'static str {
     match p.from.as_str() {
         "com.android.vending" => "Google Play",
         "com.aurora.store" => "Aurora Store",

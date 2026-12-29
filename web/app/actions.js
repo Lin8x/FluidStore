@@ -13,12 +13,13 @@
   addEventListener("unhandledrejection", (e) => call("log_add", { text: String(e.reason?.stack || e.reason) }).catch(() => {}));
 
   // ---- changes ----
-  let count = 0; const waiting = {};
+  let count = 0; const waiting = {}, upd_ = (j) => ["update", "update-all"].includes(j.action);
   /** Starts one change and resolves when it is over: "done", "stopped" or "failed". */
   function run(action, p, c, more = {}) {
     if (c && FS.jobOf(c)) return Promise.resolve("busy");
     const job = `j${++count}`, name = c?.name || p.name || src(p.source).name; if (c) delete S.fail[c.key];
     S.jobs[job] = { job, source: p.source, id: p.id, name, word: word[action], action, percent: null, step: "", all: action === "update-all", with: more.with, ids: more.ids };
+    if (upd_(S.jobs[job])) { if (!S.batch || !FS.ui.updating().some((j) => j.job !== job)) S.batch = { n: 0, d: 0 }; S.batch.n += S.jobs[job].count = more.ids?.length || (action === "update-all" ? FS.ui.covered(S.jobs[job]).filter((x) => !Object.values(S.jobs).some((j) => j.job !== job && upd_(j) && !j.all && covers(j, x))).length : 1) || 1; }
     S.outs[job] = { job, source: p.source, id: p.id, key: c?.key || "", icon: c ? "" : p.source, name: more.with ? more.with.map((x) => src(x).name).join(" and ") : name, action, text: "", state: "", why: "" }; for (const k of Object.keys(S.outs).slice(0, -30)) if (!S.jobs[k]) delete S.outs[k];
     const icon = p.source === "fluid" ? fluidIcon(p.id) : Promise.resolve(p.source === "web" ? (action === "install" ? siteIcon(c || p, p) : "") : "");
     const asks = FS.phone() && ["install", "update"].includes(action); if (asks) { S.jobs[job].wait = { action, p, more }; S.jobs[job].step = "Waiting for your permission"; }
@@ -39,7 +40,7 @@
   const fluidIcon = async (id) => { try { const i = FS.fluidPkg({ app: { id } }).icon, r = await fetch(i); if (i.endsWith(".svg")) { const t = await r.text(); return t.slice(Math.max(0, t.indexOf("<svg"))); } const b = await r.blob(), u = await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); }); return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 256 256"><image width="256" height="256" xlink:href="${u}"/></svg>`; } catch { return ""; } };
   function paint(c) { app.querySelectorAll("[data-get]").forEach((n) => { if (n.dataset.get !== c.key) return; const b = n.querySelector(".get"), v = n.querySelector(".ring .v"), j = FS.jobOf(c); if (!b) return; if (j && !j.all && v && j.percent != null) { v.setAttribute("stroke-dashoffset", 88 - j.percent * .88); v.parentNode.classList.remove("wait"); return; } if (j && v) return; const t = document.createElement("div"), had = document.activeElement === b; t.innerHTML = FS.get(c, n.dataset.pri); b.replaceWith(t.firstChild); if (had) n.querySelector(".get")?.focus({ preventScroll: true }); }); }
   function over(e) {
-    const j = S.jobs[e.job]; if (!j) return; const was = S.upd; if (e.state === "done" && (j.all || j.ids)) S.upd = S.upd?.filter((p) => !covers(j, p)); delete S.jobs[e.job]; S.result = e.result; const c = Object.values(REG).find((c) => c.from.some((p) => p.source === j.source && p.id === j.id));
+    const j = S.jobs[e.job]; if (!j) return; const was = S.upd; if (e.state === "done" && (j.all || j.ids)) S.upd = S.upd?.filter((p) => !covers(j, p)); delete S.jobs[e.job]; if (upd_(j) && S.batch) S.batch.d += j.count || 1; S.result = e.result; const c = Object.values(REG).find((c) => c.from.some((p) => p.source === j.source && p.id === j.id));
     const o = S.outs[e.job]; if (o) { o.state = e.state; o.why = e.why || ""; if (e.state === "done" && was !== S.upd) o.name += `, ${was.length - S.upd.length} update${was.length - S.upd.length === 1 ? "" : "s"}`; }
     if (e.state === "failed") { if (c && !j.all) S.fail[c.key] = e.why; if (j.all || !c) S.updFail = e.why; toast(`${j.name}: ${e.why}`, Object.assign(() => A.log(), { label: "Log" })); }
     if (e.state === "stopped" && !j.quiet) toast("Stopped"); if (e.state === "stopped" && j.quiet === 2 && o) o.hide = 1;
@@ -63,7 +64,11 @@
     // A stop can arrive before the change has begun, so it is repeated. An administrator's change that did begin goes on.
     if (e.out || (e.step && e.step !== "Waiting for its turn")) j.begun = 1;
     if (j.stopping) { if (FS.ui.canStop(j) || FS.ui.waits(j)) call("stop", { job: e.job }); else j.stopping = 0; }
+    const began = j.begun && !j.told, moved = e.step && e.step !== j.step; if (began) j.told = 1;
     if (!j.stopping) { j.percent = e.percent ?? j.percent; j.step = e.step || j.step; }
+    // The next in line starts, or another catalog of Android apps has been read.
+    if (began && upd_(j) && ["updates", "library"].includes(cur().v) && !S.sheet) render(1);
+    if (moved && droid(j.source) && !j.id) FS.loadDroid().then(() => ["today", "apps", "games", "android"].includes(cur().v) && !S.sheet && render(1));
     const o = S.outs[e.job]; if (o && e.out) { o.text = (o.text + e.out).slice(-2e5); app.querySelectorAll(`[data-out="${j.job}"]`).forEach((n) => { const low = n.scrollHeight - n.scrollTop - n.clientHeight < 40; if (n.textContent.length > 2.4e5 || n.textContent === "Nothing printed yet") n.textContent = o.text; else n.append(e.out); if (low) n.scrollTop = n.scrollHeight; }); } const c = Object.values(REG).find((c) => c.from.some((p) => p.source === j.source && p.id === j.id)); if (c) paint(c);
     app.querySelectorAll(`[data-step="${j.job}"]`).forEach((n) => (n.textContent = j.step || "Working")); app.querySelectorAll(`[data-bar="${j.job}"] i`).forEach((n) => { n.style.width = (j.percent ?? 30) + "%"; n.parentNode.classList.toggle("wait", j.percent == null); }); app.querySelectorAll(`[data-pct="${j.job}"]`).forEach((n) => (n.textContent = j.percent != null ? j.percent + "%" : ""));
   });
@@ -92,6 +97,7 @@
   let dn = 0; async function droidFind(q) { const n = ++dn, d = await call("android", { q }).catch(() => null); if (n !== dn || !d) return; S.droidq = { q, l: (d.groups[0]?.apps || []).map(card) }; if (["android", "apps", "games"].includes(cur().v)) render(1); }
   async function loadFor(e) {
     if (FS.arrive?.[e.v]) return FS.arrive[e.v](e);
+    if (FS.phone() && ["apps", "games", "today"].includes(e.v) && !S.droid?.groups.length && !S.lists.web) web().then(() => !S.sheet && render(1));
     if (e.v === "android") { const had = S.droid; await FS.loadDroid(); if (cur().v === "android") render(1); if (S.droid?.ready && !S.droid.apps && !had?.asked && !FS.phone()) { S.droid.asked = 1; A.droidlist(); } }
     if (FS.phone() && e.v === "games" && S.droid?.groups.length && !S.droid.groups.find((x) => x.group === "Games")?.full) return FS.loadDroid("Games").then(() => cur().v === "games" && render(1));
     if (FS.phone() && e.v === "apps") return;
@@ -104,7 +110,7 @@
     if (e.v === "today" && !S.pick) { const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; call("pick", { day }).then((v) => { if (v.id) { S.pick = card({ ...v, from: [{ source: v.source, id: v.id, origin: v.origin, name: v.name, summary: v.summary, type: v.type, icon: v.icon }] }); S.page[S.pick.key] = { v }; if (cur().v === "today") render(1); } }).catch(() => {}); }
     const todo = names.filter((n) => !S.lists[n]?.page && !S.lists[n]?.busy); await Promise.all(todo.map((n) => FS.list(n)));
     if (todo.length && cur().v === e.v && !S.sheet) render(1);
-    if (e.v === "app") loadApp(REG[e.id]); if (e.v === "manage" && S.f.mtab === "perm") loadPerms(e.id); if (e.v === "source" && e.id === "flatpak") remotes().then(() => render(1));
+    if (e.v === "app") { const c = REG[e.id]; loadApp(c).then(() => c && FS.loadReach(c)); } if (e.v === "source" && e.id === "flatpak") remotes().then(() => render(1));
   }
   FS.more = async (id) => { const L = S.lists[id], n = L.l.length; await FS.list(id, L.page + 1); if (cur().id === id && L.l.length > n) render(1); };
   /** Finds the same app in every other source, once. Two askers share one search. */
@@ -121,7 +127,6 @@
     // The same app may be in other sources too. That takes a search, so it comes after the page.
     if (["app", "game"].includes(c.type) && !c.searched && !(ours(p.source) && p.source !== "fluid")) { S.copies = c.key; if (cur().id === c.key) render(1); await copies(c); S.copies = ""; if (cur().id === c.key && !S.sheet) render(1); }
   }
-  async function loadPerms(k) { const id = S.instMap[k]?.id; S.perms = { id: "" }; try { S.perms = { id, l: await call("perms", { id }) }; } catch (e) { S.perms = { id, why: String(e) }; } render(1); }
   const remotes = async () => { if (src("flatpak").ready) S.remotes = await call("remotes").catch(() => S.remotes || []); };
   const go = (e, tab) => { cur().f = S.f; if (tab) { S.stack = [e]; S.tab = tab; } else if (JSON.stringify([cur().v, cur().id]) !== JSON.stringify([e.v, e.id])) S.stack.push(e); S.sheet = null; S.sel = null; S.f = {}; if (e.v === "addons" && S.addl?.of) S.addl = null; render(); loadFor(e); };
 
@@ -166,6 +171,8 @@ let bt; const theme = (soft) => {
     for (const x in by) {
       if (all.includes(x)) continue;
       if (pw.includes(x) && by[x].length > 1) run("update", { source: x, id: by[x][0].id, name: `${by[x].length} from ${src(x).name}` }, null, { ids: by[x].map((p) => p.id) });
+      // Each app on its own, so everyone can see which one runs and which ones wait. The shared parts go together.
+      else if (x === "flatpak") { const one = by[x].filter((p) => p.type !== "package"), rest = by[x].filter((p) => p.type === "package"); one.forEach((p) => run("update", S.instMap[keyOf(p)] || p, REG[keyOf(p)] || card(p))); if (rest.length > 1 && whole(x)) run("update-all", { source: x, name: src(x).name }); else rest.forEach((p) => run("update", S.instMap[keyOf(p)] || p, REG[keyOf(p)] || card(p))); }
       else if (!pw.includes(x) && by[x].length > 1 && whole(x) && !["fluid", "link", "kde", "gnome", "fwupd"].includes(x) && !droid(x)) run("update-all", { source: x, name: src(x).name });
       else by[x].forEach((p) => run("update", S.instMap[keyOf(p)] || p, REG[keyOf(p)] || card(p)));
     }
@@ -242,7 +249,6 @@ let bt; const theme = (soft) => {
     updsome: (v) => { const k = v.split("|"); updates((S.upd || []).filter((p) => k.includes(keyOf(p)))); render(1); }, getall: (v) => { const l = list(v); l.forEach((c) => { const p = best(c); if (p && !own(c)) run("install", p, c); }); toast(`Getting ${l.length} app${l.length === 1 ? "" : "s"}`); },
     refresh: (s) => run("refresh", { source: s, name: src(s).name + "'s list" }).then((r) => { if (r === "done") { toast(`${src(s).name}'s list is fresh`); checkAll(); } }), check: checkAll, unfail: (k) => { delete S.fail[k]; render(1); }, reload, refluid: () => { ft = 0; refluid().then(() => render(1)); }, more: (i) => { S.f["x" + i] = 1; render(1); }, unfold: (k) => { S.f[k] = !S.f[k]; render(1); },
     hold: (k) => { const p = S.instMap[k], on = !p.held; call("hold", { source: p.source, id: p.id, on }).then(() => { p.held = on; toast(on ? `${p.name} stays on this version` : `${p.name} gets updates again`); if (on) S.upd = S.upd?.filter((x) => keyOf(x) !== k); else FS.loadUpdates().then(() => render(1)); render(1); }).catch(oops); },
-    mtab: (t) => { S.f.mtab = t; render(1); if (t === "perm") loadPerms(cur().id); }, perms: (k) => { if (!k) return; go({ v: "manage", id: k }); A.mtab("perm"); }, perm: (key) => { const x = S.perms.l.find((p) => p.key === key), on = !x.on; x.on = on; render(1); call("set_perm", { id: S.perms.id, key, on }).catch((e) => { x.on = !on; oops(e); render(1); }); }, permreset: () => call("reset_perms", { id: S.perms.id }).then(() => { toast("Back to the app's defaults"); loadPerms(cur().id); }).catch(oops),
     sheet: (k) => { S.sheet = k; if (k !== "addlink") S.look = null; render(1); }, close: () => { S.sheet = null; render(1); }, undo: () => { const f = undoFn; undoFn = null; S.toast = null; const n = $(".toast", app); if (n) n.hidden = true; f?.(); }, undoh: (i) => { const h = S.history[i], c = REG[h.source + ":" + h.id] || card({ source: h.source, id: h.id, name: h.name, type: "app" }); if (h.what === "Installed") { const p = S.instMap[h.source + ":" + h.id]; if (!p) return toast(`${h.name} isn't installed any more`); S.sheet = "rm:" + keyOf(p); return render(1); } run("install", c.from[0], c); render(1); },
     srctog: (id) => { const o = S.set.off, on = o.includes(id); S.set.off = on ? o.filter((x) => x !== id) : [...o, id]; if (S.set.known) S.set.known = [...new Set([...S.set.known, id])]; S.res = null; FS.save(); render(1); if (!S.first) { feed(); toast(`${src(id).name} is ${on ? "on" : "off. Apps you got from it stay"}`); FS.loadInstalled().then(FS.loadUpdates).then(() => render(1)); } },
     up: (s) => move(s, -1), down: (s) => move(s, 1), addflathub: () => call("add_remote", { name: "flathub", url: "https://dl.flathub.org/repo/flathub.flatpakrepo" }).then(remotes).then(() => { toast("Flathub is on"); render(1); }).catch(oops),
@@ -264,7 +270,7 @@ let bt; const theme = (soft) => {
     recat: (id) => { const c = S.cats.find((x) => x.id === id); call("catalog", { url: c.url }).then((v) => { const n = v.apps.length - c.apps.length; Object.assign(c, { name: v.name, by: v.by, apps: v.apps }); FS.saveCats(); toast(n > 0 ? `${n} new app${n === 1 ? "" : "s"}` : "Nothing new"); render(1); }).catch(oops); }, catrm: (id) => { const o = S.cats; S.cats = o.filter((c) => c.id !== id); FS.saveCats(); if (S.stack.length > 1) S.stack.pop(); render(1); toast("Catalog removed", () => { S.cats = o; FS.saveCats(); render(1); }); },
     export: () => saveFile("fluidstore-setup.json", { name: "My setup", by: "", apps: (S.inst || []).filter((p) => !["package", "firmware", "container"].includes(p.type)).map((p) => slim(REG[keyOf(p)] || card(p))), settings: S.set }, "Your setup is saved"),
     import: () => invoke("open_file").then(async (text) => { if (!text) return; const v = await call("read_catalog", { text }); let s = null; try { s = JSON.parse(text).settings; } catch { /* checked above */ } if (s && typeof s === "object") { const n = FS.settle(s); n.themes = themes.clean(n.themes); for (const k of ["theme", "day", "night", "themes", "accent", "density", "ts", "hc", "motion", "every", "auto", "tell", "ask", "foss", "order"]) if (typeof n[k] === typeof S.set[k] && Array.isArray(n[k]) === Array.isArray(S.set[k])) S.set[k] = n[k]; } if (S.first) done(); theme(); FS.save(); addCat(v, ""); }).catch(oops),
-    sec: (id) => { S.sec = id; render(1); if (id === "github") github(); }, gosec: (id) => { go({ v: "settings" }); A.sec(id); }, theme: pickTheme, accent: (c) => { S.set.accent = c; FS.save(); theme(1); }, tog: (k) => { S.set[k] = !S.set[k]; FS.save(); render(1); }, purge: () => { S.f.purge = !S.f.purge; render(1); },
+    sec: (id) => { S.sec = id; if (!id && S.stack.length > 1 && S.stack[S.stack.length - 2].v === "library") return A.back(); render(id ? 0 : 1); if (id === "github") github(); }, gosec: (id) => { go({ v: "settings" }); A.sec(id); }, theme: pickTheme, accent: (c) => { S.set.accent = c; FS.save(); theme(1); }, tog: (k) => { S.set[k] = !S.set[k]; FS.save(); render(1); }, purge: () => { S.f.purge = !S.f.purge; render(1); },
     icon: async (v) => { S.set.icon = v; FS.save(); render(1); try { await invoke("set_window_icon", { png: v === "default" ? "" : await draws(v) }); } catch (e) { oops(e); } }, url: (u) => invoke("open_url", { url: u }).catch(oops), selfcheck: async () => { await selfCheck(); render(1); }, selfupd: async () => { if (S.selfBusy) return; S.selfBusy = 1; S.selfWhy = ""; render(1); try { await invoke("update_install", { channel: "stable" }); } catch (e) { S.selfWhy = String(e); oops(e); } S.selfBusy = 0; render(1); }, genuine: async () => { S.genuine = (await invoke("self_verify").catch(() => ({}))).status || "unknown"; render(1); },
     diag: async () => { const i = await invoke("install_info").catch(() => ({})); const t = JSON.stringify({ version: S.about.version, os: S.about.os, arch: S.about.arch, install: i.method, window: `${innerWidth}x${innerHeight}`, sources: active(), installed: S.inst?.length, updates: S.upd?.length, catalogs: S.cats.length, problems: S.problems.map((p) => p.name) }, null, 2); try { await navigator.clipboard.writeText(t); toast("Diagnostics copied"); } catch { toast("Couldn't reach the clipboard"); } }, report: () => A.url(`https://github.com/Lin8x/FluidStore/issues/new?template=bug.yml&title=&platform=${S.about.os === "windows" ? "Windows" : "Linux"}`),
     reset: () => { const o = { ...S.set }; Object.assign(S.set, FS.FRESH()); if (o.bg) schedule(); invoke("set_window_icon", { png: "" }).catch(() => {}); theme(1); FS.save(); render(1); toast("Settings reset", () => { Object.assign(S.set, o); if (o.bg) schedule(); theme(1); FS.save(); render(1); }); }, erase: async () => { if ($("#er").value !== "ERASE") return $("#er").focus(); for (const [k, v] of [["settings", {}], ["history", []], ["catalogs", []], ["repos", []], ["publish", []]]) await call("save", { key: k, value: v }); await call("github", { do: "out" }).catch(() => {}); await call("schedule", { on: false, every: 24 }).catch(() => {}); invoke("set_window_icon", { png: "" }).catch(() => {}); location.reload(); },
@@ -317,6 +323,7 @@ let bt; const theme = (soft) => {
     themes.paint(); render(); app.focus(); if (S.set.bg) schedule();
     if (S.set.news && S.set.news !== a.version && !S.first) call("details", { source: "link", id: "Lin8x/FluidStore" }).then((v) => { if (v.version === a.version && v.releases[0].text) { S.news = v.releases[0].text.replace(/^#+ /gm, "").replace(/\*\*/g, ""); S.sheet = "news"; render(1); } }).catch(() => {}); if (S.set.news !== a.version) { S.set.news = a.version; FS.save(); }
     await Promise.all([loadFor(cur()), FS.loadDroid(), FS.loadFluid(false).then(FS.loadInstalled).then(() => render(1)), remotes()]); render(1); carryOn();
+    if (S.droid?.ready) call("warm").catch(() => {});
     ft = Date.now(); if (S.first || !S.set.every) { await FS.loadFluid(true); return render(1); }
     if (due()) return checkAll(); S.checking = true; await Promise.all([FS.loadFluid(true), FS.loadUpdates()]); S.checking = false; if (!S.sheet) render(1);
   })();

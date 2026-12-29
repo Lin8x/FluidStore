@@ -164,7 +164,7 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
     fun list(invoke: Invoke) {
         work.execute {
             try {
-                val flag = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+                val flag = PackageManager.GET_PERMISSIONS or if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
                 val out = JSArray()
                 for (p in pm.getInstalledPackages(flag)) {
                     val a = p.applicationInfo ?: continue
@@ -178,6 +178,11 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
                     o.put("system", a.flags and ApplicationInfo.FLAG_SYSTEM != 0)
                     o.put("opens", p.packageName != activity.packageName && launcher(p.packageName) != null)
                     o.put("from", from(p.packageName))
+                    o.put("target", a.targetSdkVersion)
+                    val asks = p.requestedPermissions ?: emptyArray()
+                    val has = p.requestedPermissionsFlags
+                    o.put("asks", JSArray(asks.filter { it.startsWith("android.permission.") }))
+                    o.put("granted", JSArray(asks.filterIndexed { i, _ -> has != null && has[i] and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 }))
                     out.put(o)
                 }
                 invoke.resolve(JSObject().put("apps", out))
@@ -368,6 +373,14 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
     fun open(invoke: Invoke) {
         val i = launcher(invoke.parseArgs(IdArgs::class.java).id) ?: return invoke.reject("This app has nothing to open.")
         activity.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        invoke.resolve(JSObject())
+    }
+
+    /** Android's own page about an app, where the person switches its permissions. */
+    @Command
+    fun page(invoke: Invoke) {
+        val id = invoke.parseArgs(IdArgs::class.java).id
+        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         invoke.resolve(JSObject())
     }
 
