@@ -18,7 +18,8 @@
 "url": "https://www.netflix.com/",
 "cat": "Video",
 "color": "b20710",
-"summary": "Series and films"
+"summary": "Series and films",
+"desk": true
 },
 {
 "name": "Twitch",
@@ -32,21 +33,24 @@
 "url": "https://www.primevideo.com/",
 "cat": "Video",
 "color": "1a98ff",
-"summary": "Amazon's series and films"
+"summary": "Amazon's series and films",
+"desk": true
 },
 {
 "name": "Disney+",
 "url": "https://www.disneyplus.com/",
 "cat": "Video",
 "color": "113ccf",
-"summary": "Disney, Pixar, Marvel and more"
+"summary": "Disney, Pixar, Marvel and more",
+"desk": true
 },
 {
 "name": "Hulu",
 "url": "https://www.hulu.com/",
 "cat": "Video",
 "color": "1ce783",
-"summary": "Series, films and live TV"
+"summary": "Series, films and live TV",
+"desk": true
 },
 {
 "name": "Vimeo",
@@ -154,7 +158,8 @@
 "url": "https://discord.com/app",
 "cat": "Social",
 "color": "5865f2",
-"summary": "Voice, video and text chat"
+"summary": "Voice, video and text chat",
+"desk": true
 },
 {
 "name": "Telegram",
@@ -196,7 +201,8 @@
 "url": "https://docs.google.com/",
 "cat": "Google",
 "color": "1a73e8",
-"summary": "Documents, together"
+"summary": "Documents, together",
+"desk": true
 },
 {
 "name": "Google Photos",
@@ -245,7 +251,8 @@
 "url": "https://www.office.com/",
 "cat": "Work",
 "color": "c43501",
-"summary": "Word, Excel and PowerPoint online"
+"summary": "Word, Excel and PowerPoint online",
+"desk": true
 },
 {
 "name": "Microsoft Teams",
@@ -297,7 +304,8 @@
 "url": "https://app.todoist.com/",
 "cat": "Work",
 "color": "dc4c3e",
-"summary": "To-dos everywhere"
+"summary": "To-dos everywhere",
+"desk": true
 },
 {
 "name": "Dropbox",
@@ -326,7 +334,8 @@
 "url": "https://www.figma.com/",
 "cat": "Create",
 "color": "a259ff",
-"summary": "Design together"
+"summary": "Design together",
+"desk": true
 },
 {
 "name": "Photopea",
@@ -375,14 +384,16 @@
 "url": "https://www.deezer.com/",
 "cat": "Music",
 "color": "a238ff",
-"summary": "Music and radio"
+"summary": "Music and radio",
+"desk": true
 },
 {
 "name": "Tidal",
 "url": "https://listen.tidal.com/",
 "cat": "Music",
 "color": "1b1b1f",
-"summary": "Music in high quality"
+"summary": "Music in high quality",
+"desk": true
 },
 {
 "name": "Apple Music",
@@ -641,7 +652,7 @@
 "url": "https://www.rbcroyalbank.com/",
 "cat": "Money",
 "color": "005daa",
-"summary": "Royal Bank of Canada"
+"summary": "Royal Bank of Canada. You approve sign-ins in its app"
 },
 {
 "name": "TD Canada Trust",
@@ -683,7 +694,7 @@
 "url": "https://cash.app/account",
 "cat": "Money",
 "color": "00c244",
-"summary": "Send, spend and save"
+"summary": "Send, spend and save. Some things need its app"
 },
 {
 "name": "Wise",
@@ -697,7 +708,8 @@
 "url": "https://app.revolut.com/",
 "cat": "Money",
 "color": "191c1f",
-"summary": "Banking and exchange"
+"summary": "Banking and exchange",
+"desk": true
 },
 {
 "name": "iCloud",
