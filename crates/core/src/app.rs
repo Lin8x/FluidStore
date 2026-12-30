@@ -646,7 +646,7 @@ impl App {
             } else {
                 "Opens in a window of its own, with its own icon in your app menu. It's the website itself, so there is nothing to update, and you sign in like in a browser."
             };
-            return Ok(json!({ "text": t, "home": u }));
+            return Ok(json!({ "text": t, "home": u, "way": self.way(&u) }));
         }
         if src == "kde" || src == "gnome" {
             return addons::details(&*self.runner, src, id);
@@ -1996,6 +1996,17 @@ impl App {
         x.map_or(String::new(), |x| text(x, "full").to_string())
     }
 
+    /// How a web app that is on this phone opens: in which browser, and whether that browser installed it.
+    fn way(&self, id: &str) -> Value {
+        let by = self.full(id);
+        let l = self.sites().unwrap_or_default().apps;
+        match l.iter().find(|x| x.url == id) {
+            Some(x) => json!({ "full": x.full, "browser": x.browser }),
+            None if !by.is_empty() => json!({ "full": true, "browser": by }),
+            None => Value::Null,
+        }
+    }
+
     /// The browser web apps open in, if there is one.
     fn browser(&self) -> Option<String> {
         match &self.phone {
@@ -2672,6 +2683,8 @@ mod tests {
         assert_eq!(here(), [u]);
         a.call("open", &w("open", u)).unwrap();
         assert_eq!(last(), format!("visit {u} in org.fox"));
+        let way = |u: &str| a.call("details", &json!({ "source": "web", "id": u })).unwrap()["way"].clone();
+        assert_eq!((way(u), way(insta)), (json!({ "full": true, "browser": "org.fox" }), Value::Null));
         assert_eq!(a.job(&w("remove", u), &mut |_| {}).unwrap()["left"], true);
         assert!(here().is_empty());
         // The simple way takes a browser too, and an update keeps it whatever is chosen by then.
@@ -2679,6 +2692,7 @@ mod tests {
         j["browser"] = json!("org.fox");
         a.job(&j, &mut |_| {}).unwrap();
         assert!(log.lock().unwrap().contains(&"for org.fox".to_string()));
+        assert_eq!(way(u), json!({ "full": false, "browser": "org.example.browser" }));
         j["action"] = json!("update");
         a.job(&j, &mut |_| {}).unwrap();
         assert!(log.lock().unwrap().contains(&"for org.example.browser".to_string()));

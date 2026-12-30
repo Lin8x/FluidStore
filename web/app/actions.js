@@ -16,7 +16,7 @@
   let count = 0; const waiting = {}, upd_ = (j) => ["update", "update-all"].includes(j.action);
   /** Starts one change and resolves when it is over: "done", "stopped" or "failed". */
   function run(action, p, c, more = {}) {
-    if (p.source === "web" && action === "install" && S.set.webby) more = { browser: S.set.webby, ...more };
+    if (p.source === "web" && action === "install" && FS.webBy()) more = { browser: FS.webBy(), ...more };
     if (c && FS.jobOf(c)) return Promise.resolve("busy");
     const job = `j${++count}`, name = c?.name || p.name || src(p.source).name; if (c) delete S.fail[c.key];
     S.jobs[job] = { job, source: p.source, id: p.id, name, word: word[action], action, percent: null, step: "", all: action === "update-all", with: more.with, ids: more.ids };
@@ -45,7 +45,7 @@
     const o = S.outs[e.job]; if (o) { o.state = e.state; o.why = e.why || ""; if (e.state === "done" && was !== S.upd) o.name += `, ${was.length - S.upd.length} update${was.length - S.upd.length === 1 ? "" : "s"}`; }
     if (e.state === "failed") { if (c && !j.all) S.fail[c.key] = e.why; if (j.all || !c) S.updFail = e.why; toast(`${j.name}: ${e.why}`, Object.assign(() => A.log(), { label: "Log" })); }
     if (e.state === "stopped" && !j.quiet) toast("Stopped"); if (e.state === "stopped" && j.quiet === 2 && o) o.hide = 1;
-    if (e.result?.left && j.action === "remove") S.left = 1; if (e.result?.left && j.action === "update") toast(`${j.name} is its own app now. Drag its old gray icon off your home screen`); if (e.state === "done" && c && !j.ids) { settle(j, c, e.result); if (j.action === "install") { S.pop = c.key; setTimeout(() => (S.pop = ""), 700); } }
+    if (e.result?.left && j.action === "remove") S.left = 1; if (e.result?.left && j.action === "update") toast(`${j.name} is its own app now. Drag its old gray icon off your home screen`); if (e.state === "done" && c && !j.ids) { settle(j, c, e.result); if (j.source === "web") FS.webFacts(c.key).then(() => !S.sheet && render(1)); if (j.action === "install") { S.pop = c.key; setTimeout(() => (S.pop = ""), 700); } }
     waiting[e.job]?.(e.state); delete waiting[e.job]; later(); render(1);
   }
   /** Shows the result right away. The full look through every source follows a moment later. */
@@ -231,7 +231,7 @@ let bt; const theme = (soft) => {
     back: () => { if (S.stack.length < 2) return; S.stack.pop(); cur().back = 1; S.sheet = null; S.sel = null; S.f = cur().f || {}; render(); }, app: (id) => go({ v: "app", id }), manage: (k) => { const p = S.instMap[k], c = REG[k] || (p && card(p)); if (c) go({ v: "app", id: c.key, k }); }, source: (id) => go({ v: "source", id }), catalog: (id) => go({ v: "catalog", id }),
     list: (id) => go({ v: "list", id, t: FS.CATS.find((c) => c[0] === id)?.[1] || { popular: "Popular", trending: "Catching on", "recently-added": "New arrivals", "recently-updated": "Recently updated", game: "Games" }[id] }), instsrc: (id) => { go({ v: "installed" }); S.f.src = id; render(1); },
     get: async (k) => {
-      const c = REG[k]; if (c?.type === "web" && !own(c) && FS.needBrowser()) return A.browser(k); if (c?.type === "web" && !own(c) && FS.webFull()) { S.sheet = "winst:" + k; return render(1); } const p = best(c); if (!p) return;
+      const c = REG[k]; if (c?.type === "web" && !own(c) && FS.needBrowser()) return A.browser(k); if (c?.type === "web" && !own(c) && FS.webSheet()) { S.sheet = FS.webSheet() + ":" + k; return render(1); } const p = best(c); if (!p) return;
       if (c.files > 1 && !S.f.file && cur().v !== "app") return A.app(k); // Several variants: its page shows them.
       // Several ways to install it: the person chooses. Only one: it starts right away.
       if (S.set.ask && ["app", "game", "package", "cli", "android"].includes(c.type) && !["fluid", "link", "web", "kde", "gnome"].includes(p.source)) {
@@ -291,7 +291,7 @@ let bt; const theme = (soft) => {
   const saveFile = (name, v, m) => invoke("save_file", { name, text: JSON.stringify(v, null, 2) }).then((ok) => ok && toast(m)).catch(oops);
   function move(s, d) { const l = active().sort((a, b) => rank(a) - rank(b)), i = l.indexOf(s); if (!l[i + d]) return; [l[i], l[i + d]] = [l[i + d], l[i]]; S.set.order = l; FS.save(); render(1); }
   const draws = (v) => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 256; c.getContext("2d").drawImage(i, 0, 0, 256, 256); try { ok(c.toDataURL("image/png").split(",")[1]); } catch (e) { no(e); } }; i.onerror = () => no("That icon couldn't be drawn."); i.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(StoreIcons.svg("bag", { variant: v, size: 256 })); });
-  Object.assign(FS, { A, go, toast, copy, oops });
+  Object.assign(FS, { A, go, run, toast, copy, oops });
   /** Android's back button. False means there is nowhere left to go back to. */
   /** What someone opened on a page without leaving it: a category, one store, a search. Back closes that first. */
   const open = ["g", "src", "cat", "ty", "lq"];
