@@ -59,6 +59,7 @@ try {
   // The rest belongs to Chrome and Google's servers, so it is tried and told, but it doesn't fail this test.
   if (list[0].id === "com.android.chrome") try {
     const dots = () => { const x = seen(), m = x.match(/<node[^>]*(?:content-desc="[^"]*(?:More options|Customize)[^"]*"|resource-id="com.android.chrome:id\/menu_button")[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/); return tap(m); };
+    try { await press("No thanks", 8); await wait(1200); } catch { /* no tip this time */ }
     await until("Chrome's three dots", dots, 20); await wait(1500); shot("8-full-menu"); await press("Add to home screen", 15); await wait(2500); shot("8-full-ask"); await press("Install", 15); await wait(2500); shot("8-full-ask2"); try { await press("Install|Add", 6); } catch { /* it asked once */ }
     await until("Chrome's own app for the site", () => sh("shell", "pm", "list", "packages", "webapk").includes("webapk"), 60); console.log("Chrome made an app of its own for the site"); await fresh(); await until("it to be listed", () => S((k) => FS.S.instMap[k], site), 20); ok("FluidStore lists the app that Chrome made");
     await S((k) => FS.A.open(k), site); await wait(6000); shot("8-full-open"); console.log("it opens as:", top()); await fresh(); await S((k) => FS.A.remove(k), site); await press("OK|Uninstall", 20); await until("it to go", () => S((k) => !FS.S.instMap[k], site), 20); ok("and removes it");
