@@ -125,7 +125,7 @@ Releases are signed with this OpenPGP key: `DC66 0D81 75B8 6457 4B3F 02AC 82E2 9
 
 ## Privacy
 
-No account, no telemetry. FluidStore talks to flathub.org for the catalog (it sees what you search for), to github.com for Fluid apps, projects you add, apps you publish and its own updates, and your package managers talk to their own servers as always. When a change needs an administrator, your system asks. FluidStore never sees the password. Keys for publishing are locked on your device so that only your project on GitHub can use them.
+No account, no telemetry. FluidStore talks to flathub.org for the catalog (it sees what you search for), to github.com for Fluid apps, projects you add, searches you send there, apps you publish and its own updates, and your package managers talk to their own servers as always. When a change needs an administrator, your system asks. FluidStore never sees the password. Keys for publishing are locked on your device so that only your project on GitHub can use them.
 
 ## Building from source
 

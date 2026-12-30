@@ -5,8 +5,8 @@ use crate::run::{Progress, Runner, System};
 use crate::source::{Action, Can, Error, Package, Plan, Query, Source};
 use crate::store::Store;
 use crate::{
-    addons, android, assets, auto, catalog, desktop, fdroid, flatpak, fluid, github, info, log, merge, phone,
-    reach, run, sources, tools, version, web,
+    addons, android, assets, auto, catalog, desktop, fdroid, flatpak, fluid, github, hub, info, log, merge,
+    phone, reach, run, sources, tools, version, web,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -81,10 +81,15 @@ impl App {
         if let Some(c) = &cache {
             runner.keep_in(c.join("answers"));
         }
+        let store = Store::open(file);
+        let own = store.get("own");
+        if own.as_array().is_some_and(|l| !l.is_empty()) {
+            fluid::learn(&own);
+        }
         App {
             runner,
             dirs,
-            store: Store::open(file),
+            store,
             cache,
             apks: Default::default(),
             seen: Default::default(),
@@ -218,6 +223,7 @@ impl App {
             }
             "android_close" => android::close(&*self.runner).map(|_| Value::Null),
             "link" => self.link(text(a, "url")),
+            "github_apps" => self.on_github(a),
             "plan" => Ok(json!(self.plan(a)?)),
             "open" => self.open(a),
             "perms" => Ok(flatpak::read(&self.runner.read(&flatpak::show(text(a, "id"))?, WAIT)?)),
@@ -553,11 +559,9 @@ impl App {
         }
         let words = q.to_lowercase();
         l.extend(
-            fluid::APPS
-                .iter()
-                .filter(|x| {
-                    x.name.to_lowercase().contains(&words) || x.summary.to_lowercase().contains(&words)
-                })
+            fluid::all()
+                .into_iter()
+                .filter(|x| [x.name, x.summary, x.repo].iter().any(|t| t.to_lowercase().contains(&words)))
                 .filter(|_| words.len() > 1)
                 .map(|x| fluid::package(x, "", "")),
         );
@@ -666,20 +670,31 @@ impl App {
                 }
             });
         }
+        if check {
+            // Apps that came out after this FluidStore. Without an answer, the ones from last time stay.
+            match hub::own(&*self.runner, &self.store.get("own")) {
+                Ok(l) => {
+                    fluid::learn(&l);
+                    if l != self.store.get("own") {
+                        let _ = self.store.change("own", |o| *o = l);
+                    }
+                }
+                Err(e) => log::note(&format!("Couldn't look for new Fluid apps: {e}")),
+            }
+        }
+        let apps = fluid::all();
         let latest: Vec<Option<Result<github::Release, Error>>> = if !check {
-            fluid::APPS.iter().map(|_| None).collect()
+            apps.iter().map(|_| None).collect()
         } else {
             std::thread::scope(|t| {
-                let h: Vec<_> = fluid::APPS
-                    .iter()
-                    .map(|a| t.spawn(move || github::latest(&*self.runner, a.repo)))
-                    .collect();
+                let h: Vec<_> =
+                    apps.iter().map(|a| t.spawn(move || github::latest(&*self.runner, a.repo))).collect();
                 h.into_iter().map(|h| Some(h.join().unwrap_or(Err(Error::Offline)))).collect()
             })
         };
         let stay = self.staying();
         let phone = self.phone.as_ref().map(|p| p.list().unwrap_or_default());
-        let l = fluid::APPS.iter().zip(latest).map(|(a, r)| {
+        let l = apps.iter().zip(latest).map(|(a, r)| {
             let here = match &phone {
                 Some(l) => l.iter().find(|i| Some(i.id.as_str()) == phone::fluid(a.id)).map(|i| fluid::Here {
                     version: i.version.clone(),
@@ -756,7 +771,7 @@ impl App {
             .iter()
             .filter(|e| {
                 !e.repo.is_empty()
-                    && !fluid::APPS.iter().any(|a| a.repo == e.repo)
+                    && !fluid::all().iter().any(|a| a.repo == e.repo)
                     && github::appimage(e).is_some_and(|p| p.is_file())
             })
             .map(|e| {
@@ -790,16 +805,66 @@ impl App {
             e => e,
         })?;
         let f = assets::pick(&r.files, assets::Os::here(), assets::Arch::here(), None);
-        let fits = f.is_some_and(|f| {
-            if cfg!(windows) {
-                [".exe", ".msi"].iter().any(|e| f.name.to_lowercase().ends_with(e))
-            } else {
-                f.name.to_lowercase().ends_with(if self.phone.is_some() { ".apk" } else { ".appimage" })
-            }
-        });
+        let fits = f.is_some_and(|f| hub::fits(&f.name, self.os()));
         Ok(
             json!({ "repo": repo, "name": repo.split('/').nth(1), "version": r.version, "files": r.files.len(), "file": f.filter(|_| fits) }),
         )
+    }
+
+    fn os(&self) -> assets::Os {
+        if self.phone.is_some() {
+            assets::Os::Android
+        } else {
+            assets::Os::here()
+        }
+    }
+
+    /// Apps for this device on GitHub: by words, from one person, or both.
+    fn on_github(&self, a: &Value) -> Result<Value, Error> {
+        let (q, who) = (text(a, "q").trim(), text(a, "user"));
+        let mut l = if who.is_empty() {
+            hub::find(&*self.runner, q, self.os())?
+        } else {
+            hub::of(&*self.runner, who)?
+        };
+        if !who.is_empty() {
+            let words = q.to_lowercase();
+            l.retain(|p| {
+                let t = format!("{} {}", p.name, p.about).to_lowercase();
+                words.split_whitespace().all(|w| t.contains(w))
+            });
+        }
+        let seen = hub::look(&*self.runner, &l, &[self.os()]);
+        let quiet = seen.iter().filter(|s| s.is_none()).count();
+        if quiet == l.len() && quiet > 0 {
+            return Err(Error::Failed("GitHub didn't answer. Try again in a few minutes.".into()));
+        }
+        let ours = fluid::all();
+        let apps = l.iter().zip(&seen).filter_map(|(p, v)| {
+            let v = v.as_ref()?.as_ref()?;
+            if let Some(f) = ours.iter().chain([&&fluid::SELF]).find(|f| f.repo.eq_ignore_ascii_case(&p.repo))
+            {
+                return Some(json!(fluid::package(f, "", "")));
+            }
+            let mut x = json!(Package {
+                source: "link".into(),
+                id: p.repo.clone(),
+                name: p.name.clone(),
+                summary: p.about.clone(),
+                version: v.clone(),
+                what: "app".into(),
+                icon: p.icon.clone(),
+                opens: true,
+                ..Default::default()
+            });
+            x["dev"] = p.repo.split('/').next().into();
+            if !p.license.is_empty() {
+                x["license"] = p.license.clone().into();
+                x["foss"] = true.into();
+            }
+            Some(x)
+        });
+        Ok(json!({ "apps": apps.collect::<Vec<_>>(), "looked": l.len(), "quiet": quiet }))
     }
 
     /// Someone's list of apps, from a web address.
@@ -1164,7 +1229,11 @@ impl App {
         use base64::Engine as _;
         use sha2::Digest as _;
         let no = || Error::Failed("not an icon".into());
-        let known = ["https://dl.flathub.org/", "https://extensions.gnome.org/"];
+        let known = [
+            "https://dl.flathub.org/",
+            "https://extensions.gnome.org/",
+            "https://avatars.githubusercontent.com/",
+        ];
         let ours = known.iter().any(|h| url.starts_with(h))
             || self
                 .repos()
@@ -1198,7 +1267,7 @@ impl App {
     }
 
     fn repos(&self) -> Vec<fdroid::Repo> {
-        fdroid::repos(&self.store.get("repos"))
+        fdroid::repos(&self.store.get("repos"), self.phone.is_some())
     }
 
     /// Remembers one catalog, or forgets it.
@@ -1854,6 +1923,14 @@ impl App {
                     l.push(json!({ "repo": repo, "pkg": pkg }));
                 }
             });
+        }
+        if app.is_some_and(|f| fluid::later_package(f.id).is_some_and(|p| p != pkg)) {
+            // The name was a guess until now.
+            let _ = self.store.change("own", |l| {
+                let mine = l.as_array_mut().into_iter().flatten().filter(|x| x["repo"] == repo.as_str());
+                mine.for_each(|x| x["pkg"] = pkg.as_str().into());
+            });
+            fluid::learn(&self.store.get("own"));
         }
         Ok(json!({ "version": version }))
     }

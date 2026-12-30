@@ -18,7 +18,8 @@
     "Twelve icon concepts in icons.js, grouped, with a color for each. None chosen yet.",
     "No macOS or iOS for now (Dan, 2026-12-25).",
     "Round 2, 2026-12-25, after Dan's review: everything smaller; search and lists filter by type (apps, games, add-ons, command line, self-hosted, web apps, system parts) and group by it; drawn icons for the sample apps (art.js) and one icon per source; icon picker reorganized; new pages Plugins, Your catalogs, Add your own and What works where.",
-    "Approved by Dan 2026-12-25 (\"looks good release please\") after being asked about the layout and the icon with Full bag recommended, so the icon is Full bag."
+    "Approved by Dan 2026-12-25 (\"looks good release please\") after being asked about the layout and the icon with Full bag recommended, so the icon is Full bag.",
+    "2026-12-30, asked for by Dan directly and built on the approved screens: Fluid apps as a section in Apps, Today lists apps only when they have an update, and search has a button for GitHub, by words or by person. Shown to Dan as screenshots of the real screens, not approved yet."
   ],
   "icon": {
     "chosen": "bag",
