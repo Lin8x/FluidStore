@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FluidStore web apps from your browser</title>
+<meta name="claude:search" content="Clickable phone mockup of an app store. Pressing Get on a web app lets you pick which browser on the phone runs it, shows the three presses the browser needs, and the installed web app then opens full screen without a browser bar. Dark look with made-up data.">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="add.css">
+</head>
+<body class="mock">
+<div class="mbar"><b>Mockup</b><button data-m="start">Start over</button><span>Press Get on Instagram, then follow the orange ring</span></div>
+<div class="handset"><div id="app" class="app" tabindex="-1"></div><div id="other" hidden></div></div>
+<script>window.MOCK = "phone&theme=dark"; document.querySelector("[data-m]").onclick = () => location.reload();</script>
+<script src="engine.js"></script>
+<script src="glyphs.js"></script>
+<script src="icons.js"></script>
+<script src="shape.js"></script>
+<script src="core.js"></script>
+<script src="themes.js"></script>
+<script src="views.js"></script>
+<script src="pages.js"></script>
+<script src="actions.js"></script>
+<script src="publish.js"></script>
+<script src="reach.js"></script>
+<script src="add.js"></script>
+<script src="start.js"></script>
+</body>
+</html>
