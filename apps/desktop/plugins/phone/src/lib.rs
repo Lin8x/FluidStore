@@ -119,6 +119,9 @@ impl<R: Runtime> Phone for Android<R> {
     fn sites(&self) -> Result<Sites, Error> {
         self.ask("sites", json!({}))
     }
+    fn make(&self, url: &str, name: &str, icon: &str, stop: &AtomicBool) -> Result<(), Error> {
+        self.wait::<One>("make", json!({ "url": url, "name": name, "icon": icon }), stop).map(|_| ())
+    }
     fn pin(&self, url: &str, name: &str, icon: &str, stop: &AtomicBool) -> Result<(), Error> {
         self.wait::<Value>("pin", json!({ "url": url, "name": name, "icon": icon }), stop).map(|_| ())
     }

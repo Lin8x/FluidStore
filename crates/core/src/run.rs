@@ -492,6 +492,7 @@ impl Runner for System {
             if !l.trim().is_empty() {
                 rest.push_str(&readable(&l));
                 rest.push('\n');
+                percent = read_progress(&l).and_then(|p| p.percent).or(percent);
                 if is_err {
                     err.push_str(&l);
                     err.push('\n');

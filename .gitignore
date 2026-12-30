@@ -11,3 +11,4 @@ node_modules/
 /apps/desktop/src-tauri/gen/android/
 /apps/desktop/plugins/phone/android/build/
 /apps/desktop/plugins/phone/android/.tauri/
+/apps/desktop/plugins/phone/android/src/main/assets/

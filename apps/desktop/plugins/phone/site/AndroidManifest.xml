@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app that every web app on Android starts from. FluidStore fills in the FS_ words and the picture on the phone, see Maker.kt -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="fs.fill.in" android:versionCode="1" android:versionName="1">
+    <queries>
+        <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
+    </queries>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <application android:label="FS_NAME" android:icon="@mipmap/icon" android:theme="@style/Start" android:hasCode="true" android:allowBackup="false">
+        <meta-data android:name="fluidstore.url" android:value="FS_URL" />
+        <activity android:name="io.github.lin8x.fluidstore.site.Main" android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

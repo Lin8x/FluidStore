@@ -21,7 +21,7 @@
     S.jobs[job] = { job, source: p.source, id: p.id, name, word: word[action], action, percent: null, step: "", all: action === "update-all", with: more.with, ids: more.ids };
     if (upd_(S.jobs[job])) { if (!S.batch || !FS.ui.updating().some((j) => j.job !== job)) S.batch = { n: 0, d: 0 }; S.batch.n += S.jobs[job].count = more.ids?.length || (action === "update-all" ? FS.ui.covered(S.jobs[job]).filter((x) => !Object.values(S.jobs).some((j) => j.job !== job && upd_(j) && !j.all && covers(j, x))).length : 1) || 1; }
     S.outs[job] = { job, source: p.source, id: p.id, key: c?.key || "", icon: c ? "" : p.source, name: more.with ? more.with.map((x) => src(x).name).join(" and ") : name, action, text: "", state: "", why: "" }; for (const k of Object.keys(S.outs).slice(0, -30)) if (!S.jobs[k]) delete S.outs[k];
-    const icon = p.source === "fluid" ? fluidIcon(p.id) : Promise.resolve(p.source === "web" ? (action === "install" ? siteIcon(c || p, p) : "") : "");
+    const icon = p.source === "fluid" ? fluidIcon(p.id) : Promise.resolve(p.source === "web" ? (["install", "update"].includes(action) ? siteIcon(c || p, p) : "") : "");
     const asks = FS.phone() && ["install", "update"].includes(action); if (asks) { S.jobs[job].wait = { action, p, more }; S.jobs[job].step = "Waiting for your permission"; }
     Promise.all([icon, !asks || permit()]).then(([i, yes]) => { const j = S.jobs[job]; if (!j) return; if (!yes) return over({ job, state: "stopped" }); if (j.stopping) return over({ job, state: "stopped" }); if (j.wait) { delete j.wait; j.step = ""; } return invoke("job", { args: { job, source: p.source, action, id: p.id || "", origin: p.origin || "", ...more, name, icon: i } }); }).catch((e) => over({ job, state: "failed", why: String(e) }));
     if (c) paint(c); if (S.jobs[job]?.all || cur().v === "activity") render(1);
@@ -44,7 +44,7 @@
     const o = S.outs[e.job]; if (o) { o.state = e.state; o.why = e.why || ""; if (e.state === "done" && was !== S.upd) o.name += `, ${was.length - S.upd.length} update${was.length - S.upd.length === 1 ? "" : "s"}`; }
     if (e.state === "failed") { if (c && !j.all) S.fail[c.key] = e.why; if (j.all || !c) S.updFail = e.why; toast(`${j.name}: ${e.why}`, Object.assign(() => A.log(), { label: "Log" })); }
     if (e.state === "stopped" && !j.quiet) toast("Stopped"); if (e.state === "stopped" && j.quiet === 2 && o) o.hide = 1;
-    if (e.result?.left) S.left = 1; if (e.state === "done" && c && !j.ids) { settle(j, c, e.result); if (j.action === "install") { S.pop = c.key; setTimeout(() => (S.pop = ""), 700); } }
+    if (e.result?.left && j.action === "remove") S.left = 1; if (e.result?.left && j.action === "update") toast(`${j.name} is its own app now. Drag its old gray icon off your home screen`); if (e.state === "done" && c && !j.ids) { settle(j, c, e.result); if (j.action === "install") { S.pop = c.key; setTimeout(() => (S.pop = ""), 700); } }
     waiting[e.job]?.(e.state); delete waiting[e.job]; later(); render(1);
   }
   /** Shows the result right away. The full look through every source follows a moment later. */

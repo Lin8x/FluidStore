@@ -29,29 +29,55 @@ pub struct Installed {
     pub granted: Vec<String>,
 }
 
+/// A web app that is an app of its own.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Site {
+    /// Its package name.
+    pub id: String,
+    pub url: String,
+    pub name: String,
+}
+
 /// What Android says about web apps.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Sites {
     /// The browser they open in. Empty when there is none.
     pub browser: String,
-    /// The addresses that have an icon on the home screen.
+    pub apps: Vec<Site>,
+    /// The addresses that only have an icon on the home screen, which belongs to FluidStore.
     pub pinned: Vec<String>,
     /// Whether this home screen takes icons. A television's may not.
     pub icons: bool,
 }
 
-/// Web apps that were added here, unless someone dragged their icon away.
+/// Web apps: the ones Android has as apps, and the ones with only an icon, unless someone dragged it away.
 pub fn web(s: &Sites, saved: &Value) -> Vec<Package> {
+    let apps = s.apps.iter().map(|a| crate::web::added(&a.url, &a.name, String::new()));
+    apps.chain(icons(s, saved)).collect()
+}
+
+fn icons(s: &Sites, saved: &Value) -> Vec<Package> {
     let l = saved.as_array().into_iter().flatten();
     l.filter_map(|x| Some((x["web"].as_str()?, x["name"].as_str()?, x["pinned"] == true)))
+        .filter(|(u, ..)| !s.apps.iter().any(|a| a.url == *u))
         .filter(|(u, _, pinned)| !pinned || s.pinned.iter().any(|p| p == u))
         .map(|(u, n, _)| crate::web::added(u, n, String::new()))
         .collect()
 }
 
+/// Web apps that are still only an icon and can become apps, except where Android refused that.
+pub fn web_updates(s: &Sites, saved: &Value) -> Vec<Package> {
+    let kept = |u: &str| saved.as_array().into_iter().flatten().any(|x| x["web"] == u && x["kept"] == true);
+    let l = icons(s, saved).into_iter().filter(|p| !kept(&p.id));
+    l.map(|p| Package { version: "Icon".into(), new_version: "its own app".into(), ..p }).collect()
+}
+
 pub trait Phone: Send + Sync {
     fn sites(&self) -> Result<Sites, Error>;
+    /// Makes an app for a website and lets Android install it. `icon` is a PNG as a data: address.
+    fn make(&self, url: &str, name: &str, icon: &str, stop: &AtomicBool) -> Result<(), Error>;
     /// Asks the person to put a web app on the home screen. `icon` is a PNG as a data: address.
     fn pin(&self, url: &str, name: &str, icon: &str, stop: &AtomicBool) -> Result<(), Error>;
     /// Switches a web app's icon off. Says whether there was one: only the person can drag it away.

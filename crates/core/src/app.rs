@@ -435,6 +435,7 @@ impl App {
         l.extend(android::updates(&self.androids(), &self.apks(), &saved));
         if let Some(p) = &self.phone {
             l.extend(phone::updates(&self.list(p.as_ref()).unwrap_or_default(), &self.apks(), &saved));
+            l.extend(p.sites().map_or(vec![], |s| phone::web_updates(&s, &saved)));
         }
         l.extend(addons::updates(&*self.runner, &addons::here(&saved), &saved));
         for (mut p, repo) in self.links_here() {
@@ -883,7 +884,7 @@ impl App {
             } else if src == "self" {
                 self.itself(text(a, "to"), tell, &stop)
             } else if src == "web" {
-                self.website(a, &stop)
+                self.website(a, tell, &stop)
             } else if src == "kde" || src == "gnome" {
                 self.addon(a, tell, &stop)
             } else if fdroid::is(&src) {
@@ -1888,24 +1889,38 @@ impl App {
         }
     }
 
-    fn website(&self, a: &Value, stop: &AtomicBool) -> Result<Value, Error> {
+    fn website(&self, a: &Value, tell: &mut dyn FnMut(Progress), stop: &AtomicBool) -> Result<Value, Error> {
         let id = web::check(text(a, "id"))?;
         let known = web::sites().iter().find(|s| s.url == id).map_or("", |s| &s.name);
         // Someone who only typed the address gets the site's own name.
         let name = Some(text(a, "name")).filter(|n| !n.is_empty() && !n.contains("://")).unwrap_or(known);
         let clean = web::clean_name(name, &id);
-        let (mut pinned, mut left) = (false, false);
+        let (mut pinned, mut left, mut kept) = (false, false, false);
         match (text(a, "action"), &self.phone) {
-            ("install", Some(p)) => {
-                pinned = p.sites()?.icons;
-                if pinned {
-                    let b = web::png(&*self.runner, &id, text(a, "icon"));
-                    let b = b.map(|b| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b));
-                    let icon = b.map_or(String::new(), |b| format!("data:image/png;base64,{b}"));
-                    p.pin(&id, &clean, &icon, stop)?;
+            (what @ ("install" | "update"), Some(p)) => {
+                let b = web::png(&*self.runner, &id, text(a, "icon"));
+                let b = b.map(|b| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b));
+                let icon = b.map_or(String::new(), |b| format!("data:image/png;base64,{b}"));
+                tell(Progress { percent: Some(100), step: ASKS.into(), ..Default::default() });
+                match p.make(&id, &clean, &icon, stop) {
+                    // The icon from before has nothing left to do.
+                    Ok(()) => left = p.unpin(&id).unwrap_or(false),
+                    Err(Error::Failed(why)) if what == "install" => {
+                        log::note(&format!("web {id}: only an icon, because {why}"));
+                        (pinned, kept) = (p.sites()?.icons, true);
+                        if pinned {
+                            p.pin(&id, &clean, &icon, stop)?;
+                        }
+                    }
+                    Err(e) => return Err(e),
                 }
             }
-            ("remove", Some(p)) => left = p.unpin(&id)?,
+            ("remove", Some(p)) => {
+                if let Some(app) = p.sites()?.apps.iter().find(|x| x.url == id) {
+                    p.remove(&app.id, stop)?;
+                }
+                left = p.unpin(&id)?;
+            }
             ("install", _) => web::add(&*self.runner, &id, name, text(a, "icon"))?,
             ("remove", _) => web::remove(&Menu::read(&self.dirs), &id, name)?,
             _ => return Err(Error::Unsupported),
@@ -1914,8 +1929,9 @@ impl App {
         let _ = self.store.change("links", |l| {
             if let Some(l) = l.as_array_mut().filter(|_| cfg!(windows) || self.phone.is_some()) {
                 l.retain(|x| x["web"] != id.as_str());
-                if text(a, "action") == "install" {
-                    l.push(json!({ "web": id, "name": clean, "pinned": pinned }));
+                // Android itself knows the ones that are apps.
+                if text(a, "action") == "install" && (cfg!(windows) || kept) {
+                    l.push(json!({ "web": id, "name": clean, "pinned": pinned, "kept": kept }));
                 }
             }
         });
@@ -2401,7 +2417,18 @@ mod tests {
         fn sites(&self) -> Result<phone::Sites, Error> {
             let l = self.0.lock().unwrap();
             let pinned = l.iter().filter_map(|x| x.strip_prefix("pin ").map(String::from)).collect();
-            Ok(phone::Sites { browser: "Vanadium".into(), pinned, icons: true })
+            let site = |u: &str| phone::Site { id: "web.a".into(), url: u.into(), name: "Example".into() };
+            let gone = l.iter().any(|x| x == "remove web.a");
+            let apps = l.iter().filter_map(|x| x.strip_prefix("make ").filter(|_| !gone).map(site)).collect();
+            Ok(phone::Sites { browser: "Vanadium".into(), apps, pinned, icons: true })
+        }
+        fn make(&self, u: &str, _: &str, _: &str, _: &AtomicBool) -> Result<(), Error> {
+            let mut l = self.0.lock().unwrap();
+            if l.iter().any(|x| x == "refuse") {
+                return Err(Error::Failed("Blocked".into()));
+            }
+            l.push(format!("make {u}"));
+            Ok(())
         }
         fn pin(&self, u: &str, name: &str, icon: &str, _: &AtomicBool) -> Result<(), Error> {
             assert!(name == "Example" && icon.is_empty(), "a drawing isn't a picture Android takes");
@@ -2420,6 +2447,33 @@ mod tests {
             self.0.lock().unwrap().push(u.into());
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_web_app_on_a_phone_is_an_app_of_its_own() {
+        let log = Arc::new(Mutex::new(vec![]));
+        let a = app(vec![]).0.on(Box::new(Pocket(log.clone(), false)));
+        let w = |what: &str| json!({ "source": "web", "action": what, "id": "https://example.org/", "name": "Example" });
+        let count = |what: &str| {
+            let l = a.call(what, &json!({ "only": [] })).unwrap();
+            l["packages"].as_array().unwrap().iter().filter(|p| p["source"] == "web").count()
+        };
+        // Where Android refuses, there is an icon, and it isn't offered again and again.
+        log.lock().unwrap().push("refuse".into());
+        a.job(&w("install"), &mut |_| {}).unwrap();
+        assert_eq!((count("installed"), count("updates")), (1, 0));
+        // One from an older version can become an app. Its icon goes gray, and it is listed once.
+        a.store.change("links", |l| l[0].as_object_mut().unwrap().remove("kept")).unwrap();
+        assert_eq!((count("installed"), count("updates")), (1, 1));
+        assert!(a.job(&w("update"), &mut |_| {}).is_err(), "it stays as it was, and says why");
+        assert_eq!(count("updates"), 1);
+        log.lock().unwrap().retain(|x| x != "refuse");
+        assert_eq!(a.job(&w("update"), &mut |_| {}).unwrap()["left"], true);
+        assert_eq!((count("installed"), count("updates")), (1, 0));
+        assert_eq!(*log.lock().unwrap(), ["make https://example.org/"]);
+        a.job(&w("remove"), &mut |_| {}).unwrap();
+        assert_eq!(count("installed"), 0);
+        assert_eq!(log.lock().unwrap().last().unwrap(), "remove web.a");
     }
 
     #[test]
@@ -2474,7 +2528,9 @@ mod tests {
                 "install",
                 "open io.github.lin8x.fluidmusic",
                 "remove org.example.lantern",
-                "market://search?c=apps&q=a%20b%26c"
+                "market://search?c=apps&q=a%20b%26c",
+                "make https://example.org/",
+                "remove web.a"
             ]
         );
     }

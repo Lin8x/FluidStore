@@ -16,7 +16,8 @@ import android.os.Bundle
 import android.util.Base64
 
 /**
- * Web apps on Android. Each has an icon on the home screen and its own place in the list of recent apps.
+ * Web apps on Android where Android refuses the real app that Maker makes, and the ones from before 0.9. Each has an
+ * icon on the home screen and its own place in the list of recent apps.
  * The site itself runs in the person's browser, in a window without tabs, so sign-ins, uploads and
  * notifications work the way they do there. A window drawn by FluidStore would be refused by Google's sign-in.
  */

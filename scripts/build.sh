@@ -8,6 +8,7 @@ mkdir -p dist
 if [ "${1:-}" = android ]; then
   [ -d apps/desktop/src-tauri/gen/android ] || tauri android init --ci
   scripts/android-icons.sh
+  scripts/android-site.sh
   scripts/android-signing.sh
   # shellcheck disable=SC2086
   tauri android build --apk ${TAURI_ARGS:-}

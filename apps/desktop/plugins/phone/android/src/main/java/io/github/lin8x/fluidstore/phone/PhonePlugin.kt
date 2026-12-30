@@ -46,6 +46,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -167,6 +168,8 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
                 val flag = PackageManager.GET_PERMISSIONS or if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
                 val out = JSArray()
                 for (p in pm.getInstalledPackages(flag)) {
+                    // Web apps are listed as what they are, see sites.
+                    if (p.packageName.startsWith(Maker.PREFIX)) continue
                     val a = p.applicationInfo ?: continue
                     val o = JSObject()
                     o.put("id", p.packageName)
@@ -266,7 +269,7 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
     @Command
     fun cancel(invoke: Invoke) {
         val a = invoke.parseArgs(CancelArgs::class.java)
-        val key = if (a.path != "") byFile[a.path] else if (a.url != "") PIN + a.url else "remove-${a.id}"
+        val key = if (a.path != "") byFile[a.path] else if (a.url != "") byFile[a.url] ?: (PIN + a.url) else "remove-${a.id}"
         if (key != null) { end(key)?.reject("stopped"); drop(key) }
         invoke.resolve(JSObject())
     }
@@ -328,29 +331,32 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
             invoke.reject("FluidStore isn't allowed to install apps yet.")
             return
         }
-        work.execute {
-            var key = ""
-            try {
-                val id = pm.getPackageArchiveInfo(file.path, 0)?.packageName
-                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-                if (id != null) params.setAppPackageName(id)
-                params.setInstallReason(PackageManager.INSTALL_REASON_USER)
-                params.setSize(file.length())
-                // Only counts for updates of apps FluidStore installed. Android asks for everything else.
-                if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-                val installer = pm.packageInstaller
-                val n = installer.createSession(params)
-                key = "session-$n"
-                installer.openSession(n).use { s ->
-                    s.openWrite("base.apk", 0, file.length()).use { o -> file.inputStream().use { it.copyTo(o, 1 shl 17) }; s.fsync(o) }
-                    waiting[key] = invoke
-                    byFile[file.path] = key
-                    s.commit(answer(key).intentSender)
-                }
-            } catch (e: Exception) {
-                end(key)
-                invoke.reject(e.message ?: "Android didn't take the file.")
+        work.execute { commit(invoke, file.path, file.length(), { pm.getPackageArchiveInfo(file.path, 0)?.packageName }) { file.inputStream() } }
+    }
+
+    /** Hands an app to Android and waits for its answer. `name` is what `cancel` knows it by. */
+    private fun commit(invoke: Invoke, name: String, size: Long, pkg: () -> String?, data: () -> InputStream) {
+        var key = ""
+        try {
+            val id = pkg()
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            if (id != null) params.setAppPackageName(id)
+            params.setInstallReason(PackageManager.INSTALL_REASON_USER)
+            params.setSize(size)
+            // Only counts for updates of apps FluidStore installed. Android asks for everything else.
+            if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            val installer = pm.packageInstaller
+            val n = installer.createSession(params)
+            key = "session-$n"
+            installer.openSession(n).use { s ->
+                s.openWrite("base.apk", 0, size).use { o -> data().use { it.copyTo(o, 1 shl 17) }; s.fsync(o) }
+                waiting[key] = invoke
+                byFile[name] = key
+                s.commit(answer(key).intentSender)
             }
+        } catch (e: Exception) {
+            end(key)
+            invoke.reject(e.message ?: "Android didn't take the file.")
         }
     }
 
@@ -400,14 +406,32 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
 
     private val home: ShortcutManager? get() = activity.getSystemService(ShortcutManager::class.java)
 
-    /** The browser web apps open in, the web apps that have an icon, and whether this home screen takes icons. */
+    /** The browser web apps open in, the web apps that are apps, the ones that only have an icon, and whether this home screen takes icons. */
     @Command
     fun sites(invoke: Invoke) {
         val l = JSArray()
         runCatching { home?.pinnedShortcuts?.filter { it.isEnabled && it.id.startsWith("web:") }?.forEach { l.put(it.id.removePrefix("web:")) } }
+        val apps = JSArray()
+        for (a in pm.getInstalledApplications(PackageManager.GET_META_DATA)) if (a.packageName.startsWith(Maker.PREFIX))
+            a.metaData?.getString("fluidstore.url")?.let { apps.put(JSObject().put("id", a.packageName).put("url", it).put("name", pm.getApplicationLabel(a).toString())) }
         val b = Sites.browser(activity)
         val name = b?.let { runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.getOrNull() } ?: if (Sites.any(activity)) "your browser" else ""
-        invoke.resolve(JSObject().put("pinned", l).put("browser", name).put("icons", runCatching { home?.isRequestPinShortcutSupported }.getOrNull() == true))
+        invoke.resolve(JSObject().put("apps", apps).put("pinned", l).put("browser", name).put("icons", runCatching { home?.isRequestPinShortcutSupported }.getOrNull() == true))
+    }
+
+    /** Makes an app of its own for a website and lets Android install it. */
+    @Command
+    fun make(invoke: Invoke) {
+        val a = invoke.parseArgs(SiteArgs::class.java)
+        if (!pm.canRequestPackageInstalls()) return invoke.reject("FluidStore isn't allowed to install apps yet.")
+        work.execute {
+            try {
+                val app = Maker.make(activity, a.url, a.name, Sites.picture(a.icon, a.name))
+                commit(invoke, a.url, app.size.toLong(), { Maker.id(a.url) }) { app.inputStream() }
+            } catch (e: Exception) {
+                invoke.reject("The app couldn't be made. ${e.message ?: ""}".trim())
+            }
+        }
     }
 
     /** Android asks where the icon goes. It says when it was added, but not when someone declines. */
@@ -446,7 +470,7 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
         val url = invoke.parseArgs(SiteArgs::class.java).url
         val there = runCatching {
             val h = home!!
-            h.pinnedShortcuts.any { it.id == Sites.id(url) }.also { if (it) h.disableShortcuts(listOf(Sites.id(url)), "You removed this in FluidStore. Drag the icon away.") }
+            h.pinnedShortcuts.any { it.id == Sites.id(url) }.also { if (it) h.disableShortcuts(listOf(Sites.id(url)), "This icon isn't used any more. Drag it away.") }
         }.getOrDefault(false)
         invoke.resolve(JSObject().put("value", there))
     }
@@ -455,7 +479,8 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
     fun site(invoke: Invoke) {
         val a = invoke.parseArgs(SiteArgs::class.java)
         if (!Sites.any(activity)) return invoke.reject("This phone has no browser. Get one first, then try again.")
-        activity.startActivity(Sites.intent(activity, a.url, a.name))
+        val app = launcher(Maker.id(a.url))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(app ?: Sites.intent(activity, a.url, a.name))
         invoke.resolve(JSObject())
     }
 
