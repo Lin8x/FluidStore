@@ -614,9 +614,12 @@ impl App {
         }
         if src == "web" {
             let u = web::check(id)?;
-            return Ok(
-                json!({ "text": format!("Opens {} in a window of its own, with its own icon {}. It's the website itself, so there is nothing to update, and you sign in like in a browser.", web::host(&u), if self.phone.is_some() { "on your home screen" } else { "in your app menu" }), "home": u }),
-            );
+            let t = if self.phone.is_some() {
+                "An app of its own on your phone, which your browser runs. You find it among your other apps, and you sign in like in the browser. It's the website itself, so it is always current."
+            } else {
+                "Opens in a window of its own, with its own icon in your app menu. It's the website itself, so there is nothing to update, and you sign in like in a browser."
+            };
+            return Ok(json!({ "text": t, "home": u }));
         }
         if src == "kde" || src == "gnome" {
             return addons::details(&*self.runner, src, id);
