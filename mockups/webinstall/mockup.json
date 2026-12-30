@@ -2,15 +2,18 @@
   "name": "webinstall",
   "title": "FluidStore on Android: your browser installs web apps, and you pick the browser",
   "artifact": "https://claude.ai/artifact/51eLpmEXspzWh1X9NQUcHT",
-  "status": "draft",
-  "approved_on": null,
-  "approved_version": null,
-  "approved_commit": null,
-  "stands_for": ["web/app/actions.js", "web/app/pages.js"],
+  "status": "approved",
+  "approved_on": "2026-12-30",
+  "approved_version": "1798648575-4a18",
+  "approved_commit": "6842d4e",
+  "stands_for": [
+    "web/app/webway.js"
+  ],
   "superseded_by": null,
   "notes": [
     "Draft 1, 2026-12-30. Dan on 0.9.0: the page title and the x at the top don't feel like an app. Chose the browser's own install (\"your pick\"), then \"let user decide, by default do default browser for that device\" and \"allow user to pick like how it is for PC but for android\".",
     "Draft 2, 2026-12-30. Dan: \"allow the other option too please ... how it was before and have that be default because this version is a bit complicated for users\". One press is the default again, full screen is a choice.",
-    "The real screens with made-up data. index.html, add.js and add.css are this mockup's own; engine.js is web/tests/fake.js reading window.MOCK; the other files come from web/app."
+    "The real screens with made-up data. index.html, add.js and add.css are this mockup's own; engine.js is web/tests/fake.js reading window.MOCK; the other files come from web/app.",
+    "Approved 2026-12-30: \"ok whatever is pending please release together\". Built with one more question at the end, whether the app is on the home screen, because most browsers don't tell."
   ]
 }

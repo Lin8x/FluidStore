@@ -28,12 +28,12 @@ internal object Maker {
 
     fun id(url: String) = PREFIX + "a" + sha(url.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
 
-    fun make(c: Context, url: String, name: String, picture: Bitmap): ByteArray {
+    fun make(c: Context, url: String, name: String, picture: Bitmap, browser: String): ByteArray {
         val files = LinkedHashMap<String, ByteArray>()
         ZipInputStream(c.assets.open("site.apk")).use { z ->
             while (true) { val e = z.nextEntry ?: break; files[e.name] = z.readBytes() }
         }
-        val words = mapOf("fs.fill.in" to id(url), "FS_NAME" to name.take(200), "FS_URL" to url)
+        val words = mapOf("fs.fill.in" to id(url), "FS_NAME" to name.take(200), "FS_URL" to url, "FS_BROWSER" to browser)
         files["AndroidManifest.xml"] = fill(files.getValue("AndroidManifest.xml"), words)
         val png = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         files[files.keys.first { it.endsWith("/picture.png") }] = png

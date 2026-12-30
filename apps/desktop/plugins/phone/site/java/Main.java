@@ -21,11 +21,14 @@ public class Main extends Activity {
         if (state != null) { away = state.getBoolean("away"); return; }
         PackageManager pm = getPackageManager();
         Uri url;
+        String own;
         try {
-            url = Uri.parse(pm.getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA).metaData.getString("fluidstore.url"));
+            Bundle m = pm.getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA).metaData;
+            url = Uri.parse(m.getString("fluidstore.url"));
+            own = m.getString("fluidstore.browser", "");
         } catch (Exception e) { finishAndRemoveTask(); return; }
         Intent i = new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE);
-        String b = browser(pm);
+        String b = browser(pm, own);
         if (b != null) {
             i.setPackage(b);
             Bundle x = new Bundle();
@@ -39,17 +42,24 @@ public class Main extends Activity {
             i.putExtra("org.chromium.chrome.browser.customtabs.EXTRA_DISABLE_STAR_BUTTON", true);
         } else {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (there(pm, own)) i.setPackage(own);
         }
         try { startActivity(i); } catch (Exception e) { finishAndRemoveTask(); return; }
         // A browser without such windows opens the site as a normal page of its own.
         if (b == null) finishAndRemoveTask();
     }
 
-    /** The browser the person chose, if it has such windows, or another that does. */
-    private static String browser(PackageManager pm) {
-        Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org/")).addCategory(Intent.CATEGORY_BROWSABLE);
+    private static Intent web() { return new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org/")).addCategory(Intent.CATEGORY_BROWSABLE); }
+
+    /** Whether the browser chosen in FluidStore is still on this phone. */
+    private static boolean there(PackageManager pm, String own) { return !own.isEmpty() && web().setPackage(own).resolveActivity(pm) != null; }
+
+    /** The browser chosen in FluidStore, or else the phone's own one or another, as long as it has such windows. */
+    private static String browser(PackageManager pm, String own) {
+        Intent web = web();
         List<String> can = new ArrayList<>();
         for (ResolveInfo r : pm.queryIntentServices(new Intent("android.support.customtabs.action.CustomTabsService"), 0)) can.add(r.serviceInfo.packageName);
+        if (there(pm, own)) return can.contains(own) ? own : null;
         ResolveInfo first = pm.resolveActivity(web, PackageManager.MATCH_DEFAULT_ONLY);
         if (first != null && can.contains(first.activityInfo.packageName)) return first.activityInfo.packageName;
         for (String p : can) if (web.setPackage(p).resolveActivity(pm) != null) return p;

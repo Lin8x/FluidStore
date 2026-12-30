@@ -10,6 +10,7 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <application android:label="FS_NAME" android:icon="@mipmap/icon" android:theme="@style/Start" android:hasCode="true" android:allowBackup="false">
         <meta-data android:name="fluidstore.url" android:value="FS_URL" />
+        <meta-data android:name="fluidstore.browser" android:value="FS_BROWSER" />
         <activity android:name="io.github.lin8x.fluidstore.site.Main" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density">
             <intent-filter>

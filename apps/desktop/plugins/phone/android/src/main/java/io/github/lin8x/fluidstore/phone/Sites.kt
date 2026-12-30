@@ -36,6 +36,19 @@ internal object Sites {
         return first?.takeIf { it in can } ?: can.firstOrNull { web.setPackage(it).resolveActivity(pm) != null }
     }
 
+    /** The apps that browsers make for websites themselves. Only their browser can open them without its bar. */
+    const val FULL = "org.chromium.webapk."
+
+    /** Every browser, the phone's default one first. */
+    fun all(c: Context): List<String> {
+        val pm = c.packageManager
+        // Only browsers take a page of a site that nobody has an app for.
+        val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org/")).addCategory(Intent.CATEGORY_BROWSABLE)
+        val first = pm.resolveActivity(web, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        return pm.queryIntentActivities(web, PackageManager.MATCH_ALL).mapNotNull { it.activityInfo?.packageName }.distinct()
+            .filter { !it.startsWith(FULL) && !it.startsWith(Maker.PREFIX) }.sortedByDescending { it == first }
+    }
+
     /** Any browser at all. Without the special window a site still opens, as a normal page. */
     fun any(c: Context) = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org/")).addCategory(Intent.CATEGORY_BROWSABLE).resolveActivity(c.packageManager) != null
 

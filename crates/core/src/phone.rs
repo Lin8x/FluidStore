@@ -2,7 +2,7 @@
 //! app crate reaches it through a small Kotlin plugin and hands it in here as a [`Phone`].
 use crate::fdroid::{self, Apk};
 use crate::source::{Error, Package};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -39,6 +39,19 @@ pub struct Site {
     pub name: String,
     /// Which make of the small app it is.
     pub number: u64,
+    /// The browser it was made for, as a package name. Empty follows the phone's default browser.
+    #[serde(default)]
+    pub browser: String,
+    /// A browser made this app, not FluidStore. Such a window has no bar.
+    #[serde(default)]
+    pub full: bool,
+}
+
+/// A browser on this phone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Browser {
+    pub id: String,
+    pub name: String,
 }
 
 /// The newest one, the same as `versionCode` in plugins/phone/site/AndroidManifest.xml. 2 has the logo in
@@ -51,6 +64,8 @@ pub const SITE: u64 = 2;
 pub struct Sites {
     /// The browser they open in. Empty when there is none.
     pub browser: String,
+    /// All of them, the phone's default one first.
+    pub browsers: Vec<Browser>,
     pub apps: Vec<Site>,
     /// The addresses that only have an icon on the home screen, which belongs to FluidStore.
     pub pinned: Vec<String>,
@@ -58,9 +73,29 @@ pub struct Sites {
     pub icons: bool,
 }
 
+/// Browsers give their web apps the address the site itself asks for, often with a longer end. This finds the
+/// address FluidStore knows the same site by.
+pub fn tidy(mut s: Sites, saved: &Value) -> Sites {
+    let own = saved.as_array().into_iter().flatten().filter_map(|x| x["web"].as_str());
+    let all: Vec<&str> = crate::web::sites().iter().map(|x| x.url.as_str()).chain(own).collect();
+    for a in s.apps.iter_mut().filter(|a| a.full) {
+        let u = a.url.split(['?', '#']).next().unwrap_or("").to_string();
+        let same: Vec<&str> =
+            all.iter().copied().filter(|k| crate::web::host(k) == crate::web::host(&u)).collect();
+        let best = same.iter().filter(|k| u.starts_with(**k)).max_by_key(|k| k.len());
+        a.url = match best.or(same.first().filter(|_| same.len() == 1)) {
+            Some(k) => k.to_string(),
+            None => crate::web::check(&u).unwrap_or_default(),
+        };
+    }
+    s.apps.retain(|a| !a.url.is_empty());
+    s
+}
+
 /// Web apps: the ones Android has as apps, and the ones with only an icon, unless someone dragged it away.
 pub fn web(s: &Sites, saved: &Value) -> Vec<Package> {
-    let apps = s.apps.iter().map(|a| crate::web::added(&a.url, &a.name, String::new()));
+    let once = s.apps.iter().enumerate().filter(|(i, a)| !s.apps[..*i].iter().any(|b| b.url == a.url));
+    let apps = once.map(|(_, a)| crate::web::added(&a.url, &a.name, String::new()));
     apps.chain(icons(s, saved)).collect()
 }
 
@@ -79,7 +114,7 @@ pub fn web_updates(s: &Sites, saved: &Value) -> Vec<Package> {
     let kept = |u: &str| saved.as_array().into_iter().flatten().any(|x| x["web"] == u && x["kept"] == true);
     let l = icons(s, saved).into_iter().filter(|p| !kept(&p.id));
     let l = l.map(|p| Package { version: "Icon".into(), new_version: "its own app".into(), ..p });
-    let old = s.apps.iter().filter(|a| a.number < SITE).map(|a| Package {
+    let old = s.apps.iter().filter(|a| !a.full && a.number < SITE).map(|a| Package {
         version: a.number.to_string(),
         new_version: SITE.to_string(),
         ..crate::web::added(&a.url, &a.name, String::new())
@@ -89,8 +124,11 @@ pub fn web_updates(s: &Sites, saved: &Value) -> Vec<Package> {
 
 pub trait Phone: Send + Sync {
     fn sites(&self) -> Result<Sites, Error>;
-    /// Makes an app for a website and lets Android install it. `icon` is a PNG as a data: address.
-    fn make(&self, url: &str, name: &str, icon: &str, stop: &AtomicBool) -> Result<(), Error>;
+    /// Makes an app for a website and lets Android install it. `icon` is a PNG as a data: address, `browser`
+    /// the one that runs it, or empty for the phone's default one.
+    fn make(&self, url: &str, name: &str, icon: &str, browser: &str, stop: &AtomicBool) -> Result<(), Error>;
+    /// Opens a page in one browser, as a normal page with its menu.
+    fn visit(&self, url: &str, browser: &str) -> Result<(), Error>;
     /// Asks the person to put a web app on the home screen. `icon` is a PNG as a data: address.
     fn pin(&self, url: &str, name: &str, icon: &str, stop: &AtomicBool) -> Result<(), Error>;
     /// Switches a web app's icon off. Says whether there was one: only the person can drag it away.

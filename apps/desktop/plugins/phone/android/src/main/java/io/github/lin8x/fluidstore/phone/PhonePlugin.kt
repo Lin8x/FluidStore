@@ -55,7 +55,7 @@ import kotlin.math.roundToInt
 @InvokeArg class PathArgs { lateinit var path: String }
 @InvokeArg class IdArgs { lateinit var id: String }
 @InvokeArg class CancelArgs { var path: String = ""; var url: String = ""; var id: String = "" }
-@InvokeArg class SiteArgs { lateinit var url: String; var name: String = ""; var icon: String = "" }
+@InvokeArg class SiteArgs { lateinit var url: String; var name: String = ""; var icon: String = ""; var browser: String = "" }
 @InvokeArg class UrlArgs { lateinit var url: String }
 @InvokeArg class SaveArgs { lateinit var name: String; lateinit var text: String }
 @InvokeArg class BarsArgs { lateinit var color: String; var dark: Boolean = true }
@@ -169,7 +169,7 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
                 val out = JSArray()
                 for (p in pm.getInstalledPackages(flag)) {
                     // Web apps are listed as what they are, see sites.
-                    if (p.packageName.startsWith(Maker.PREFIX)) continue
+                    if (p.packageName.startsWith(Maker.PREFIX) || p.packageName.startsWith(Sites.FULL)) continue
                     val a = p.applicationInfo ?: continue
                     val o = JSObject()
                     o.put("id", p.packageName)
@@ -413,10 +413,15 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
         runCatching { home?.pinnedShortcuts?.filter { it.isEnabled && it.id.startsWith("web:") }?.forEach { l.put(it.id.removePrefix("web:")) } }
         val apps = JSArray()
         for (a in pm.getInstalledApplications(PackageManager.GET_META_DATA)) if (a.packageName.startsWith(Maker.PREFIX))
-            a.metaData?.getString("fluidstore.url")?.let { apps.put(JSObject().put("id", a.packageName).put("url", it).put("name", pm.getApplicationLabel(a).toString()).put("number", number(pm.getPackageInfo(a.packageName, 0)))) }
+            a.metaData?.getString("fluidstore.url")?.let { apps.put(JSObject().put("id", a.packageName).put("url", it).put("name", pm.getApplicationLabel(a).toString()).put("number", number(pm.getPackageInfo(a.packageName, 0))).put("browser", a.metaData.getString("fluidstore.browser") ?: "")) }
+        for (a in pm.getInstalledApplications(PackageManager.GET_META_DATA)) if (a.packageName.startsWith(Sites.FULL))
+            a.metaData?.getString("org.chromium.webapk.shell_apk.startUrl")?.let { apps.put(JSObject().put("id", a.packageName).put("url", it).put("name", pm.getApplicationLabel(a).toString()).put("number", 0).put("full", true)) }
+        fun label(id: String) = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(id, 0)).toString() }.getOrNull()
+        val all = JSArray()
+        for (id in Sites.all(activity)) all.put(JSObject().put("id", id).put("name", label(id) ?: id))
         val b = Sites.browser(activity)
-        val name = b?.let { runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.getOrNull() } ?: if (Sites.any(activity)) "your browser" else ""
-        invoke.resolve(JSObject().put("apps", apps).put("pinned", l).put("browser", name).put("icons", runCatching { home?.isRequestPinShortcutSupported }.getOrNull() == true))
+        val name = b?.let { label(it) } ?: if (Sites.any(activity)) "your browser" else ""
+        invoke.resolve(JSObject().put("apps", apps).put("pinned", l).put("browser", name).put("browsers", all).put("icons", runCatching { home?.isRequestPinShortcutSupported }.getOrNull() == true))
     }
 
     /** Makes an app of its own for a website and lets Android install it. */
@@ -426,7 +431,7 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
         if (!pm.canRequestPackageInstalls()) return invoke.reject("FluidStore isn't allowed to install apps yet.")
         work.execute {
             try {
-                val app = Maker.make(activity, a.url, a.name, Sites.picture(a.icon, a.name))
+                val app = Maker.make(activity, a.url, a.name, Sites.picture(a.icon, a.name), a.browser)
                 commit(invoke, a.url, app.size.toLong(), { Maker.id(a.url) }) { app.inputStream() }
             } catch (e: Exception) {
                 invoke.reject("The app couldn't be made. ${e.message ?: ""}".trim())
@@ -482,6 +487,20 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
         val app = launcher(Maker.id(a.url))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         activity.startActivity(app ?: Sites.intent(activity, a.url, a.name))
         invoke.resolve(JSObject())
+    }
+
+    /** A normal page in one browser, where its menu can install the site. */
+    @Command
+    fun visit(invoke: Invoke) {
+        val a = invoke.parseArgs(SiteArgs::class.java)
+        val u = Uri.parse(a.url)
+        if (u.scheme != "https") return invoke.reject("Only web links can be opened.")
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(a.browser).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            invoke.resolve(JSObject())
+        } catch (e: Exception) {
+            invoke.reject("That browser isn't on this phone any more. Choose another one.")
+        }
     }
 
     // ---- files the person picks ----

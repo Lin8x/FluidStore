@@ -61,6 +61,8 @@ const ALLOWED: &[&str] = &[
     "snapshot",
     "feed",
     "browsers",
+    "web_visit",
+    "web_added",
     "remote_apps",
     "link",
     "plan",
@@ -309,7 +311,10 @@ mod tests {
             include_str!("../../../../web/app/views.js"),
             include_str!("../../../../web/app/pages.js"),
             include_str!("../../../../web/app/themes.js"),
-            include_str!("../../../../web/app/actions.js")
+            include_str!("../../../../web/app/actions.js"),
+            include_str!("../../../../web/app/publish.js"),
+            include_str!("../../../../web/app/reach.js"),
+            include_str!("../../../../web/app/webway.js")
         );
         let used: Vec<&str> = js.split("call(\"").skip(1).filter_map(|r| r.split('"').next()).collect();
         assert!(used.len() > 20);

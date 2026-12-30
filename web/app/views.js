@@ -143,8 +143,8 @@
     games() { if (FS.phone()) return V.android("Games"); const l = sorted((S.lists.game?.l || []).filter(keep).filter((c) => pass(c))); return `<div class="page">${head("Games", "Games and game launchers")}${notes()}${fbar("Filter games", menu("lic", "Any license", FLIC), menu("st", "Installed or not", FST), sortMenu("Popular first"))}${filtered() ? (l.length ? grid(l) : nothing()) : `<section class="sec">${sech("Popular games", "See all", act("list", "game"))}${part("game", 24, 1)}</section>`}</div>`; },
     web() {
       const L = S.lists.web, all = L?.l || [], cats = [...new Set(all.map((c) => c.cat))], l = sorted(all.filter((c) => pass(c))), mine = (S.inst || []).filter((p) => p.source === "web"), by = cats.filter((x) => l.some((c) => c.cat === x));
-      return `<div class="page">${head("Web apps", S.about.browser ? `Websites in their own window, opened with ${esc(S.about.browser)}` : "Websites in their own window", `<button class="btn" ${act("sheet", "addweb")}>${g("plus")}Any website</button>`)}
-        ${S.about.browser ? "" : `<div class="note w">${g("info")}<div><b>These need a browser${FS.phone() ? "" : " that can do this"}</b><div class="sm">${FS.phone() ? "This phone has none that is switched on." : "Chrome, Chromium, Edge, Brave and Vivaldi can. Firefox can't on Linux."}</div></div>${FS.phone() ? "" : `<button class="btn pri" ${act("browser", "")}>Get one</button>`}</div>`}
+      return `<div class="page">${head("Web apps", S.about.browser ? `Websites in their own window, opened with ${esc(FS.webBrowser())}` : "Websites in their own window", `<button class="btn" ${act("sheet", "addweb")}>${g("plus")}Any website</button>`)}
+        ${FS.webRow()}${S.about.browser ? "" : `<div class="note w">${g("info")}<div><b>These need a browser${FS.phone() ? "" : " that can do this"}</b><div class="sm">${FS.phone() ? "This phone has none that is switched on." : "Chrome, Chromium, Edge, Brave and Vivaldi can. Firefox can't on Linux."}</div></div>${FS.phone() ? "" : `<button class="btn pri" ${act("browser", "")}>Get one</button>`}</div>`}
         ${all.length ? fbar("Filter web apps", menu("cat", "All categories", cats.map((x) => [x, x, all.filter((c) => c.cat === x).length])), menu("st", "Installed or not", FST), sortMenu("In our order")) : ""}${mine.length && !filtered() ? `<section style="margin-bottom:18px">${launcher(mine)}</section>` : ""}
         ${all.length ? `${S.f.lq ? "" : groups(cats.map((x) => [x, x, ...(WEBG[x] || ["globe", "sky"]), all.filter((c) => c.cat === x).length]), S.f.cat, "fcat")}${by.map((x) => `<section class="sec">${sech(esc(x))}${grid(l.filter((c) => c.cat === x), { note: false })}</section>`).join("") || nothing()}<p class="mut sm" style="margin-top:18px">These are the companies' own websites, shown with their own icons. FluidStore isn't connected to them, and they can see what you do there, as in any browser.</p>` : skel(12)}</div>`;
     },
@@ -201,7 +201,7 @@
     },
     /** A big window shows the list next to the page. A small one has all of it in the Library. */
     settings() {
-      const s = P.SECS.find((x) => x.id === S.sec) || P.SECS[0]; if (!S.sec && !wide()) return V.library();
+      const s = P.secs().find((x) => x.id === S.sec) || P.secs()[0]; if (!S.sec && !wide()) return V.library();
       return `<div class="page"><div class="split${S.sec ? " open" : ""}"><div class="lst"><h1 style="margin-bottom:12px">Settings</h1><label class="search" style="margin-bottom:12px">${g("search")}<input id="setq" type="search" value="${esc(S.f.setq || "")}" placeholder="Search settings" aria-label="Search settings"></label><div id="setl">${setList()}</div></div><div class="det"><button class="back" ${act("sec", "")}>${g("chevron-left")}Library</button><h2 style="margin:0 0 12px;font-size:calc(21*var(--u))">${s.n}</h2>${s.b()}</div></div></div>`;
     },
   };
@@ -263,7 +263,7 @@
     const q = (S.f.setq || "").toLowerCase(), n = (S.inst || []).filter((p) => p.type !== "package").length, big = wide();
     const pages = [!big && ["installed", "package", "teal", "Installed", S.inst ? `${num(n)} apps and tools` : "Looking…"], !big && ["fluid", "sparkles", "blue", "Fluid apps", "Lin8x's own apps"], !big && ["web", "globe", "sky", "Web apps", "YouTube, Instagram, Gmail and more"], !big && S.droid?.possible && !FS.phone() && ["android", "smartphone", "green", "Android apps", "On your Linux desktop"], !big && !FS.phone() && ["tools", "terminal", "ink", "Command line", "Tools you type"], !big && S.about.desktop && ["addons", "palette", "purple", "Desktop add-ons", "Themes, widgets and icons"],
       ["sources", "plug", "pink", "Sources", srcSummary(), "stores repositories catalogs"], ["permissions", "shield-check", "green", "App permissions", "What each app can reach", "security privacy camera"], ["activity", "history", "orange", "Activity", "What changed, with undo", "history log"], ["publish", "rocket", "indigo", "Publish", "Put your own apps in stores"]].filter((x) => x && (!q || x.slice(3).join(" ").toLowerCase().includes(q)));
-    const l = P.SECS.filter((s) => !q || (s.n + " " + s.d() + " " + s.syn).toLowerCase().includes(q)), now = S.sec || (big && cur0() === "settings" ? P.SECS[0].id : "");
+    const l = P.secs().filter((s) => !q || (s.n + " " + s.d() + " " + s.syn).toLowerCase().includes(q)), now = S.sec || (big && cur0() === "settings" ? P.secs()[0].id : "");
     const r = (on, a, gl, c, t, d) => `<button class="li${on ? " on" : ""}" ${a}>${tile(gl, c)}<span><span class="t">${t}</span><span class="d">${d}</span></span><span class="v">${g("chevron-right")}</span></button>`;
     return (pages.length ? `<div class="list">${pages.map(([v, gl, c, t, d]) => r(0, act("go", v), gl, c, t, d)).join("")}</div>` : "") + (l.length ? `<div class="gh">Settings</div><div class="list">${l.map((x) => r(now === x.id, act(cur0() === "settings" ? "sec" : "gosec", x.id), x.g, x.c, x.n, x.d())).join("")}</div>` : "") || `<p class="mut" style="padding:20px 4px">Nothing matches “${esc(S.f.setq)}”.</p>`;
   };
@@ -306,7 +306,7 @@
     try { return b ? `<div class="ov" data-a="bg"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sht">${b()}</div></div>` : ""; } catch { return ""; } // The app it was about is gone.
   }
   function pal(q) {
-    q = q.toLowerCase(); const p = Object.entries(TITLES).filter(([k]) => !["library", "remote", "reach"].includes(k)).map(([k, n]) => [n, "Page", act("go", k), "arrow-right"]).concat([["Update all", "Action", act("updall"), "circle-arrow-down"]], P.SECS.map((s) => [s.n, "Setting", act("gosec", s.id), s.g]), (S.inst || []).filter((x) => x.opens).map((x) => [x.name, "Open", act("open", keyOf(x)), "app-window"]));
+    q = q.toLowerCase(); const p = Object.entries(TITLES).filter(([k]) => !["library", "remote", "reach"].includes(k)).map(([k, n]) => [n, "Page", act("go", k), "arrow-right"]).concat([["Update all", "Action", act("updall"), "circle-arrow-down"]], P.secs().map((s) => [s.n, "Setting", act("gosec", s.id), s.g]), (S.inst || []).filter((x) => x.opens).map((x) => [x.name, "Open", act("open", keyOf(x)), "app-window"]));
     const l = p.filter((x) => x[0].toLowerCase().includes(q)).slice(0, 8); return `<div class="list">${l.map(([n, k, a, gl]) => li(tile(gl, "ink"), esc(n), "", k, a)).join("")}${q ? li(tile("search", "blue"), `Search every source for “${esc(q)}”`, "", null, act("try", q)) : ""}</div>`;
   }
 

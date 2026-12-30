@@ -111,7 +111,7 @@ impl App {
     pub fn call(&self, cmd: &str, a: &Value) -> Result<Value, Error> {
         match cmd {
             "about" => Ok(
-                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "browser": self.browser(), "desktop": addons::desktop(&*self.runner), "background": auto::possible(&*self.runner), "restart": cfg!(target_os = "linux") && std::path::Path::new("/run/reboot-required").exists() }),
+                json!({ "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "browser": self.browser(), "browsers": self.phone.as_ref().and_then(|p| p.sites().ok()).map_or(vec![], |s| s.browsers), "desktop": addons::desktop(&*self.runner), "background": auto::possible(&*self.runner), "restart": cfg!(target_os = "linux") && std::path::Path::new("/run/reboot-required").exists() }),
             ),
             "sources" => Ok(self.sources()),
             "installed" => Ok(self.installed(a)),
@@ -239,6 +239,28 @@ impl App {
                 Ok(Value::Null)
             }
             "feed" => Ok(self.feed(a)),
+            // The browser installs a web app: this opens the site there, and the person presses the rest.
+            "web_visit" => {
+                self.phone()?.visit(&web::check(text(a, "id"))?, text(a, "browser")).map(|_| Value::Null)
+            }
+            // Most browsers only put an icon on the home screen and tell nobody. Then the person says it is there.
+            "web_added" => {
+                let (id, b) = (web::check(text(a, "id"))?, text(a, "browser"));
+                let name = web::clean_name(text(a, "name"), &id);
+                if self.phone().is_ok() && !self.sites()?.apps.iter().any(|x| x.url == id) {
+                    self.store
+                        .change("links", |l| {
+                            if let Some(l) = l.as_array_mut() {
+                                l.retain(|x| x["web"] != id.as_str());
+                                l.push(
+                                json!({ "web": id, "name": name, "pinned": false, "kept": true, "full": b }),
+                            );
+                            }
+                        })
+                        .map_err(Error::Failed)?;
+                }
+                Ok(Value::Null)
+            }
             "browsers" => {
                 let known = self.runner.has("flatpak") && {
                     let o = self.runner.read(&flatpak::remotes(), WAIT).unwrap_or_default();
@@ -410,7 +432,7 @@ impl App {
             l.extend(self.links_here().into_iter().map(|x| x.0));
         }
         l.extend(match &self.phone {
-            Some(p) => p.sites().map_or(vec![], |s| phone::web(&s, &self.store.get("links"))),
+            Some(_) => self.sites().map_or(vec![], |s| phone::web(&s, &self.store.get("links"))),
             None => web::here(&Menu::read(&self.dirs), &self.store.get("links")),
         });
         l.extend(self.androids());
@@ -442,7 +464,7 @@ impl App {
         l.extend(android::updates(&self.androids(), &self.apks(), &saved));
         if let Some(p) = &self.phone {
             l.extend(phone::updates(&self.list(p.as_ref()).unwrap_or_default(), &self.apks(), &saved));
-            l.extend(p.sites().map_or(vec![], |s| phone::web_updates(&s, &saved)));
+            l.extend(self.sites().map_or(vec![], |s| phone::web_updates(&s, &saved)));
         }
         l.extend(addons::updates(&*self.runner, &addons::here(&saved), &saved));
         for (mut p, repo) in self.links_here() {
@@ -1962,6 +1984,18 @@ impl App {
         Ok(())
     }
 
+    /// The web apps on this phone, each under the address FluidStore knows it by.
+    fn sites(&self) -> Result<phone::Sites, Error> {
+        Ok(phone::tidy(self.phone()?.sites()?, &self.store.get("links")))
+    }
+
+    /// The browser that installed a web app which only it knows about. Empty for all others.
+    fn full(&self, id: &str) -> String {
+        let l = self.store.get("links");
+        let x = l.as_array().and_then(|l| l.iter().find(|x| x["web"] == id));
+        x.map_or(String::new(), |x| text(x, "full").to_string())
+    }
+
     /// The browser web apps open in, if there is one.
     fn browser(&self) -> Option<String> {
         match &self.phone {
@@ -1983,7 +2017,10 @@ impl App {
                 let b = b.map(|b| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b));
                 let icon = b.map_or(String::new(), |b| format!("data:image/png;base64,{b}"));
                 tell(Progress { percent: Some(100), step: ASKS.into(), ..Default::default() });
-                match p.make(&id, &clean, &icon, stop) {
+                // An update keeps the browser that the app was made for.
+                let own = self.sites()?.apps.into_iter().find(|x| x.url == id && !x.full).map(|x| x.browser);
+                let browser = own.filter(|_| what == "update").unwrap_or_else(|| text(a, "browser").into());
+                match p.make(&id, &clean, &icon, &browser, stop) {
                     // The icon from before has nothing left to do.
                     Ok(()) => left = p.unpin(&id).unwrap_or(false),
                     Err(Error::Failed(why)) if what == "install" => {
@@ -1997,10 +2034,13 @@ impl App {
                 }
             }
             ("remove", Some(p)) => {
-                if let Some(app) = p.sites()?.apps.iter().find(|x| x.url == id) {
+                let apps = self.sites()?.apps;
+                let mut l = apps.iter().filter(|x| x.url == id).peekable();
+                left = l.peek().is_none() && !self.full(&id).is_empty();
+                for app in l {
                     p.remove(&app.id, stop)?;
                 }
-                left = p.unpin(&id)?;
+                left |= p.unpin(&id)?;
             }
             ("install", _) => web::add(&*self.runner, &id, name, text(a, "icon"))?,
             ("remove", _) => web::remove(&Menu::read(&self.dirs), &id, name)?,
@@ -2100,7 +2140,14 @@ impl App {
         let (src, id, name) = (text(a, "source"), text(a, "id"), text(a, "name"));
         if let Some(p) = &self.phone {
             if src == "web" {
-                return p.site(&web::check(id)?, name).map(|_| Value::Null);
+                let (id, by) = (web::check(id)?, self.full(id));
+                let apps = self.sites()?.apps;
+                return match apps.iter().find(|x| x.url == id) {
+                    Some(x) if x.full => p.open(&x.id),
+                    None if !by.is_empty() => p.visit(&id, &by),
+                    _ => p.site(&id, name),
+                }
+                .map(|_| Value::Null);
             }
             return p.open(&self.package_name(src, id)?).map(|_| Value::Null);
         }
@@ -2503,13 +2550,31 @@ mod tests {
                 url: u.into(),
                 name: "Example".into(),
                 number: self.2,
+                browser: "org.example.browser".into(),
+                full: false,
             };
             let gone = l.iter().any(|x| x == "remove web.a");
-            let apps = l.iter().filter_map(|x| x.strip_prefix("make ").filter(|_| !gone).map(site)).collect();
-            Ok(phone::Sites { browser: "Vanadium".into(), apps, pinned, icons: true })
+            let mut apps: Vec<_> =
+                l.iter().filter_map(|x| x.strip_prefix("make ").filter(|_| !gone).map(site)).collect();
+            if l.iter().any(|x| x == "chrome made one")
+                && !l.iter().any(|x| x == "remove org.chromium.webapk.b")
+            {
+                let url = "https://www.instagram.com/?utm_source=pwa_homescreen".into();
+                apps.push(phone::Site { id: "org.chromium.webapk.b".into(), url, full: true, ..site("") });
+            }
+            let browsers =
+                vec![phone::Browser { id: "app.vanadium.browser".into(), name: "Vanadium".into() }];
+            Ok(phone::Sites { browser: "Vanadium".into(), browsers, apps, pinned, icons: true })
         }
-        fn make(&self, u: &str, _: &str, _: &str, _: &AtomicBool) -> Result<(), Error> {
+        fn visit(&self, u: &str, browser: &str) -> Result<(), Error> {
+            self.0.lock().unwrap().push(format!("visit {u} in {browser}"));
+            Ok(())
+        }
+        fn make(&self, u: &str, _: &str, _: &str, browser: &str, _: &AtomicBool) -> Result<(), Error> {
             let mut l = self.0.lock().unwrap();
+            if !browser.is_empty() {
+                l.push(format!("for {browser}"));
+            }
             if l.iter().any(|x| x == "refuse") {
                 return Err(Error::Failed("Blocked".into()));
             }
@@ -2571,6 +2636,52 @@ mod tests {
         // What only works on a computer isn't offered on a phone.
         let has = |a: &App| a.call("web", &json!({})).unwrap().to_string().contains("web.whatsapp.com");
         assert!(!has(&a) && has(&app(vec![]).0));
+    }
+
+    #[test]
+    fn a_browser_on_a_phone_can_install_web_apps() {
+        let log = Arc::new(Mutex::new(vec![]));
+        let a = app(vec![]).0.on(Box::new(Pocket(log.clone(), false, phone::SITE)));
+        let insta = "https://www.instagram.com/";
+        let w = |what: &str, u: &str| json!({ "source": "web", "action": what, "id": u, "name": "Example" });
+        let last = || log.lock().unwrap().last().unwrap().clone();
+        let here = || -> Vec<String> {
+            let l = a.call("installed", &json!({ "only": [] })).unwrap();
+            let l = l["packages"].as_array().unwrap().iter().filter(|p| p["source"] == "web");
+            l.map(|p| text(p, "id").to_string()).collect()
+        };
+        assert_eq!(a.call("about", &json!({})).unwrap()["browsers"][0]["id"], "app.vanadium.browser");
+        a.call("web_visit", &json!({ "id": insta, "browser": "org.chrome" })).unwrap();
+        assert_eq!(last(), format!("visit {insta} in org.chrome"));
+        assert!(here().is_empty(), "nothing is installed yet");
+        // Chrome makes a real app, which is found by itself, under the address FluidStore knows.
+        log.lock().unwrap().push("chrome made one".into());
+        assert_eq!(here(), [insta]);
+        a.call("web_added", &json!({ "id": insta, "browser": "org.chrome", "name": "Instagram" })).unwrap();
+        assert_eq!(here(), [insta], "it is listed once");
+        assert!(a.call("updates", &json!({ "only": [] })).unwrap()["packages"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        a.call("open", &w("open", insta)).unwrap();
+        assert_eq!(last(), "open org.chromium.webapk.b");
+        assert!(a.job(&w("remove", insta), &mut |_| {}).is_ok() && here().is_empty());
+        // Another browser only makes an icon. It opens there, and only the person can take the icon away.
+        let u = "https://example.org/";
+        a.call("web_added", &json!({ "id": u, "browser": "org.fox", "name": "Example" })).unwrap();
+        assert_eq!(here(), [u]);
+        a.call("open", &w("open", u)).unwrap();
+        assert_eq!(last(), format!("visit {u} in org.fox"));
+        assert_eq!(a.job(&w("remove", u), &mut |_| {}).unwrap()["left"], true);
+        assert!(here().is_empty());
+        // The simple way takes a browser too, and an update keeps it whatever is chosen by then.
+        let mut j = w("install", u);
+        j["browser"] = json!("org.fox");
+        a.job(&j, &mut |_| {}).unwrap();
+        assert!(log.lock().unwrap().contains(&"for org.fox".to_string()));
+        j["action"] = json!("update");
+        a.job(&j, &mut |_| {}).unwrap();
+        assert!(log.lock().unwrap().contains(&"for org.example.browser".to_string()));
     }
 
     #[test]

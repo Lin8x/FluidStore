@@ -541,3 +541,8 @@ select option{background:var(--card);color:var(--ink)}
 .big .lvl,.big .glance{grid-template-columns:1fr}.big .lvl .names{display:none}.big .perm .ph{grid-template-columns:auto 1fr}.big .perm .dotst{grid-column:2}
 @container app (max-width:479px){.stats:has(>:nth-child(4):last-child)>div{flex-basis:45%}.stats:has(>:nth-child(4):last-child)>:nth-child(3){border-left:0}.stats:has(>:nth-child(4):last-child)>:nth-child(n+3){border-top:1px solid var(--line)}}
 .cat.on .ic.tl{color:inherit}
+
+/* The three presses in a browser that install a web app */
+.steps3{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:12px}.steps3 li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;align-items:start}.steps3 i{width:28px;height:28px;border-radius:50%;background:var(--fill);display:grid;place-items:center;font-style:normal;font-weight:700}
+.steps3 .pic{margin-top:8px;border-radius:12px;background:#f3f4f7;color:#1d1f24;font-size:calc(13*var(--u));padding:9px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px}.steps3 .pic span{overflow-wrap:anywhere}
+.steps3 .pic em{font-style:normal;outline:3px solid #ff8a1f;outline-offset:3px;border-radius:7px;padding:1px 5px;font-weight:600}

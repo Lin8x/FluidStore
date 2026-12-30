@@ -24,7 +24,7 @@ const FS = (() => {
   const S = { about: { os: "linux" }, sources: [], inst: null, instMap: {}, byName: {}, upd: null, fluid: null, lists: {}, problems: [], jobs: {}, fail: {}, history: [], links: [], cats: [], stack: [{ v: "today" }], tab: "today", sheet: null, f: {}, sel: null, q: "", ty: "", sf: {}, res: null, page: {}, self: null, first: false, wiz: 0, online: true,
     byId: {}, outs: {}, checking: false, addons: null, tools: null, gh: null, set: {} };
   /** Everything Settings can change, as it is on a fresh install. */
-  const FRESH = () => ({ theme: "system", day: "light", night: "dark", themes: [], accent: "", density: "Comfortable", ts: 1, hc: false, motion: "Full", every: 24, auto: "tell", bg: false, tell: true, keep: [], ask: true, foss: false, off: [], order: [], icon: "default" });
+  const FRESH = () => ({ theme: "system", day: "light", night: "dark", themes: [], accent: "", density: "Comfortable", ts: 1, hc: false, motion: "Full", every: 24, auto: "tell", bg: false, tell: true, keep: [], ask: true, foss: false, off: [], order: [], icon: "default", webway: "simple", webby: "" });
   Object.assign(S.set, FRESH(), { seen: false, checked: 0, news: "", known: null, no: [] });
   /** Settings from an older version, or from someone's file, in today's shape. */
   function settle(o) {
