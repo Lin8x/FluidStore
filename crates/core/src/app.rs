@@ -1933,7 +1933,7 @@ impl App {
             if let Some(l) = l.as_array_mut().filter(|_| cfg!(windows) || self.phone.is_some()) {
                 l.retain(|x| x["web"] != id.as_str());
                 // Android itself knows the ones that are apps.
-                if text(a, "action") == "install" && (cfg!(windows) || kept) {
+                if text(a, "action") == "install" && (self.phone.is_none() || kept) {
                     l.push(json!({ "web": id, "name": clean, "pinned": pinned, "kept": kept }));
                 }
             }
