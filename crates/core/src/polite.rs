@@ -42,7 +42,7 @@ pub fn host(url: &str) -> &str {
 }
 
 /// Seconds since 1970 of "2026-12-27T10:00:00Z".
-fn seconds(t: &str) -> Option<u64> {
+pub fn seconds(t: &str) -> Option<u64> {
     let n = |a: usize, b: usize| t.get(a..b)?.parse::<i64>().ok();
     let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
     let (y, m) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
@@ -56,6 +56,9 @@ fn good_for(url: &str, body: &str, now: u64) -> u64 {
         // A release hardly changes, but its files can still be on their way in the first day.
         let at = body.split("\"published_at\"").nth(1).and_then(|t| seconds(t.split('"').nth(1)?));
         return if at.is_some_and(|a| a + DAY < now) { 7 * DAY } else { 600 };
+    }
+    if url.starts_with(API) && (url.contains("/search/repositories") || url.contains("/repos?")) {
+        return 600;
     }
     match host(url) {
         "flathub.org" | "api.kde-look.org" | "store.kde.org" | "www.pling.com" | "api.opendesktop.org" => {

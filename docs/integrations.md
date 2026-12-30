@@ -9,7 +9,7 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 
 | Source | Platforms | What it covers | Status |
 |---|---|---|---|
-| Fluid apps | Linux, Windows, Android, Server | Lin8x's own apps, straight from their signed releases. | Works. Real installs tried |
+| Fluid apps | Linux, Windows, Android, Server | Lin8x's own apps, straight from their signed releases. A new one shows up by itself once its project has a release: FluidStore looks at Lin8x's public projects. | Works. Real installs tried |
 | Flathub | Linux | The main home for Flatpak apps. Sandboxed, and the same on every distribution. | Works. Real installs tried |
 | Other Flatpak remotes | Linux | Flathub beta, Fedora, elementary AppCenter, GNOME Nightly, KDE Nightly, or any remote you add. | Works. Real installs tried |
 | Snap Store | Linux | Canonical's store. Your system asks for the password. | Works for searching, listing and updates. Real installs not tried yet |
@@ -25,6 +25,18 @@ KDE Store, GNOME extensions, system images and web apps. Some of those are still
 | Other F-Droid repositories | Android, Linux | More than a dozen known ones such as Guardian Project, microG, IronFox and Brave, and any address you add. | New on Linux. Reading all their lists works, real installs aren't tried yet |
 | Google Play | Android, Linux | Play doesn't let other stores install from it. On Linux, FluidStore can swap in the Android that has Google Play, open it and search it, and shows what you installed there. | New on Linux, not tried yet |
 | Accrescent | Android | Opens in Accrescent, a small privacy-focused store. | Planned, opens there only |
+
+On an Android phone, everything that works on every phone is on from the start: the Fluid apps, web apps, GitHub and the
+known F-Droid repositories. Four stay off, because they are for one kind of phone, replace parts of it or need a purchase:
+microG, CalyxOS, NetHunter and Threema. What someone switched on or off always stays that way.
+
+### Apps on GitHub
+
+Search has a button that looks on GitHub too, for a few words or for everything one person made (`@name`,
+`user:name` or `github.com/name`). GitHub can't search for the files in a release, so FluidStore looks at the newest
+release of each project it finds and keeps the ones with a file for this device: an .apk, an AppImage, or an .exe or .msi.
+Up to 40 projects are looked at for words, and the 60 last changed ones of a person. Copies of other projects, private
+projects and trial releases are left out. GitHub is only asked when someone presses the button.
 
 ## System packages
 

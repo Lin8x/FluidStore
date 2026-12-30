@@ -3,7 +3,7 @@
 * `crates/core`: the engine, with no window.
   * `source.rs` is the interface every source follows. A source says what it can do, gives the command to run, and reads the answer. It never runs anything itself. `sources.rs` holds the ones that work through a command-line tool.
   * `catalog.rs` reads Flathub's public catalog. On Windows it describes the apps in `windows.json`, which maps them to WinGet.
-  * `fluid.rs`, `github.rs` and `assets.rs` install apps from releases: pick the right file, check it, swap it in one step. Fluid apps must be signed by their own key (`crates/core/keys`).
+  * `fluid.rs`, `github.rs` and `assets.rs` install apps from releases: pick the right file, check it, swap it in one step. Fluid apps in the built-in list must be signed by their own key (`crates/core/keys`). `hub.rs` searches GitHub, by words or by person, and finds Fluid apps that came out after this version. Those have no key here yet, so they are checked by hash like any other GitHub project. Add a new app to the list in `fluid.rs` with its key when it is ready.
   * `desktop.rs` reads the Linux app menu, `flatpak.rs` handles permissions and remotes, `info.rs` reads what a tool says about one package.
   * `tools.rs` and `cli.json` are the well-known command line tools, with their name in every package manager.
   * `addons.rs` is the KDE Store and GNOME extensions. It unpacks into the person's own folders and writes down what it put there.

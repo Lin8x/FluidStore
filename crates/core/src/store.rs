@@ -8,7 +8,7 @@ pub struct Store {
     data: Mutex<Value>,
 }
 
-const KEYS: &[&str] = &["settings", "history", "links", "catalogs", "repos", "publish"];
+const KEYS: &[&str] = &["settings", "history", "links", "catalogs", "repos", "publish", "own"];
 const HISTORY: usize = 500;
 
 impl Store {

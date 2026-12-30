@@ -57,21 +57,37 @@ fn tagged(url: &str) -> Option<(String, String)> {
     (ok && repo(home)? == home).then(|| (home.to_string(), tag.to_string()))
 }
 
+/// What the newest release has, from pages that aren't counted. The outer `None` means GitHub didn't answer,
+/// the inner one that there is no release. Installing asks for more than this.
+pub fn glance(r: &dyn Runner, repo: &str) -> Option<Option<Release>> {
+    let to = r.leads_to(&format!("https://github.com/{repo}/releases/latest"))?;
+    let Some((home, tag)) = tagged(&to) else { return Some(None) };
+    let page = r.fetch(&format!("https://github.com/{home}/releases/expanded_assets/{tag}"), None).ok()?;
+    let version = tag.trim_start_matches('v').to_string();
+    Some(Some(Release { version, notes: String::new(), files: listed(&page, &home, &tag) }))
+}
+
 /// The files of a release from GitHub's own page, each with the hash GitHub shows next to it.
 fn read_page(page: &str, home: &str, tag: &str) -> Option<Release> {
+    // Without a hash there would be nothing to check the file against.
+    let files: Vec<Asset> = listed(page, home, tag).into_iter().filter(|f| !f.sha256.is_empty()).collect();
+    let version = tag.trim_start_matches('v').to_string();
+    (!files.is_empty()).then(|| Release { version, notes: String::new(), files })
+}
+
+/// Every file on that page. Old uploads have no hash there.
+fn listed(page: &str, home: &str, tag: &str) -> Vec<Asset> {
     let at = format!("/{home}/releases/download/{tag}/");
     let link = format!("href=\"{at}");
     let l = page.split(&link).skip(1).filter_map(|t| {
         let name = t.split('"').next()?.to_string();
         let ok = !name.is_empty() && !name.contains(['/', '<', '&', '%']);
         let sha256 = t.split("sha256:").nth(1).and_then(|h| h.get(..64)).unwrap_or("").to_lowercase();
-        // Without a hash there would be nothing to check the file against.
         let known = sha256.len() == 64 && sha256.chars().all(|c| c.is_ascii_hexdigit());
-        (ok && known).then(|| Asset { url: format!("https://github.com{at}{name}"), name, size: 0, sha256 })
+        let sha256 = if known { sha256 } else { String::new() };
+        ok.then(|| Asset { url: format!("https://github.com{at}{name}"), name, size: 0, sha256 })
     });
-    let files: Vec<Asset> = l.collect();
-    let version = tag.trim_start_matches('v').to_string();
-    (!files.is_empty()).then(|| Release { version, notes: String::new(), files })
+    l.collect()
 }
 
 /// One older release, by its version.

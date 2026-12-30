@@ -128,15 +128,16 @@ pub fn fluid(id: &str) -> Option<&'static str> {
         "fluidlink" => "io.github.lin8x.fluidlink",
         "fluidcamera" => "io.github.lin8x.fluidcamera",
         "fluidtv" => "io.github.lin8x.fluidtv",
+        "fluidlauncher" => "io.github.lin8x.fluidlauncher",
         "openpacketlab" => "io.github.lin8x.openpacketlab",
         "opendirectory" => "io.github.lin8x.OpenDirectory",
         "fashionablyquick" => "io.github.lin8x.fashionablyquick",
-        _ => return None,
+        _ => return crate::fluid::later_package(id),
     })
 }
 
 fn is_fluid(pkg: &str) -> bool {
-    crate::fluid::APPS.iter().filter_map(|a| fluid(a.id)).chain(fluid("fluidstore")).any(|p| p == pkg)
+    crate::fluid::all().iter().filter_map(|a| fluid(a.id)).chain(fluid("fluidstore")).any(|p| p == pkg)
 }
 
 /// The project an app was installed from, when it came from a link.

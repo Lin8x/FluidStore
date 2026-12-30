@@ -49,9 +49,9 @@ const FS = (() => {
   /** Sources FluidStore looks after itself, without a package manager. */
   const ours = (id) => ["fluid", "link", "web", "kde", "gnome"].includes(id) || droid(id);
   const NEWS = () => S.sources.filter((s) => s.ready).map((s) => s.id).concat(S.about.desktop || [], S.about.browser ? "web" : []);
-  /** Found on this computer since last time, and nobody decided about it yet. */
-  const found = () => S.set.known ? NEWS().filter((id) => !S.set.known.includes(id) && !S.set.off.includes(id)) : [];
-  const enabled = (id) => droid(id) ? !!S.droid?.ready && repoOn(id) : (src(id).ready || id === "fluid" || id === "link") && !S.set.off.includes(id) && !(S.set.known && NEWS().includes(id) && !S.set.known.includes(id));
+  /** Found on this computer since last time, and nobody decided about it yet. On a phone everything that works is simply on. */
+  const found = () => S.set.known && !phone() ? NEWS().filter((id) => !S.set.known.includes(id) && !S.set.off.includes(id)) : [];
+  const enabled = (id) => droid(id) ? !!S.droid?.ready && repoOn(id) : (src(id).ready || id === "fluid" || id === "link") && !S.set.off.includes(id) && !(S.set.known && !phone() && NEWS().includes(id) && !S.set.known.includes(id));
   const active = () => S.sources.filter((s) => enabled(s.id)).map((s) => s.id).concat(["web", S.about.desktop].filter((s) => s && enabled(s)), S.droid?.ready ? "fdroid" : []);
   const rank = (id) => { const i = S.set.order.indexOf(id); return i < 0 ? 100 + S.sources.findIndex((s) => s.id === id) : i; };
   /** The copy on this device, whichever source it came from. */
@@ -60,9 +60,9 @@ const FS = (() => {
   const updOf = (p) => p && S.upd?.find((u) => keyOf(u) === keyOf(p));
 
   function setInstalled(list) { S.inst = list; S.instMap = Object.fromEntries(list.map((p) => [keyOf(p), p])); S.byName = {}; S.byId = Object.fromEntries(list.filter((p) => droid(p.source)).map((p) => [p.id, p])); for (const p of list) if (["app", "game"].includes(p.type)) S.byName[plain(p.name)] ||= p; }
-  /** These bring a picture instead of a drawing. Both are the icons the apps come with. */
-  const PNG = ["fluidbudgeting", "fluidgallery", "fluidmessages", "fluidmusic", "fluidnettest", "openpacketlab"];
-  const fluidPkg = (x) => ({ ...x.app, icon: `fluid/${x.app.id}.${PNG.includes(x.app.id) ? "png" : "svg"}`, can: x.can });
+  /** The icons the apps come with: most are pictures, some are drawings. One that came out later has none here yet. */
+  const PNG = ["fluidbudgeting", "fluidgallery", "fluidmessages", "fluidmusic", "fluidnettest", "openpacketlab"], SVG = ["fashionablyquick", "fluidcamera", "fluidfiles", "fluidlauncher", "fluidlibrary", "fluidlink", "fluidtv", "opendirectory"];
+  const fluidPkg = (x) => ({ ...x.app, icon: PNG.includes(x.app.id) ? `fluid/${x.app.id}.png` : SVG.includes(x.app.id) ? `fluid/${x.app.id}.svg` : "", can: x.can });
 
   // ---- loading ----
   let asked = 0;
@@ -98,7 +98,7 @@ const FS = (() => {
   const saveCats = () => call("save", { key: "catalogs", value: S.cats }).catch(() => {});
 
   // ---- icons ----
-  const HOSTS = /^https:\/\/(dl\.flathub\.org|f-droid\.org|apt\.izzysoft\.de|extensions\.gnome\.org)\//;
+  const HOSTS = /^https:\/\/(dl\.flathub\.org|f-droid\.org|apt\.izzysoft\.de|extensions\.gnome\.org|avatars\.githubusercontent\.com)\//;
   const local = {}; // path to data address
   function icon(c, s) {
     const z = s ? ` style="--s:${s}px"` : "", i = c.icon || "";

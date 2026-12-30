@@ -14,6 +14,7 @@ pub mod fdroid;
 pub mod flatpak;
 pub mod fluid;
 pub mod github;
+pub mod hub;
 pub mod info;
 pub mod log;
 pub mod merge;

@@ -20,7 +20,12 @@ pub struct Repo {
     pub on: bool,
 }
 
-/// Catalogs FluidStore knows, each one checked by hand. The first two are on from the start.
+/// Not on from the start on a phone: microG and CalyxOS need a system made for them, NetHunter's tools mostly
+/// need a rooted phone, and Threema needs a bought license.
+const SPECIAL: &[&str] = &["microg", "calyx", "nethunter", "threema"];
+
+/// Catalogs FluidStore knows, each one checked by hand. The first two are on from the start, and on a phone
+/// every one whose apps run on any phone.
 const KNOWN: &[(&str, &str, &str, &str)] = &[
     (
         "fdroid",
@@ -81,7 +86,7 @@ const KNOWN: &[(&str, &str, &str, &str)] = &[
 ];
 
 /// The known catalogs and the person's own, with what they switched on.
-pub fn repos(saved: &Value) -> Vec<Repo> {
+pub fn repos(saved: &Value, phone: bool) -> Vec<Repo> {
     let l = saved.as_array().cloned().unwrap_or_default();
     let state = |id: &str| l.iter().find(|r| r["id"] == id).and_then(|r| r["on"].as_bool());
     let mut out: Vec<Repo> = KNOWN
@@ -92,7 +97,7 @@ pub fn repos(saved: &Value) -> Vec<Repo> {
             name: name.to_string(),
             url: url.to_string(),
             about: about.to_string(),
-            on: state(id).unwrap_or(i < 2),
+            on: state(id).unwrap_or(i < 2 || phone && !SPECIAL.contains(id)),
         })
         .collect();
     let own = l.iter().filter_map(|r| serde_json::from_value::<Repo>(r.clone()).ok());
@@ -743,7 +748,8 @@ mod tests {
             version(5, "", 21, "s2", ""),
             version(6, "", 21, "s1", r#","releaseChannels":["Beta"]"#),
         ];
-        let a = read_index(index("org.example.pigment", &l).as_bytes(), &repos(&Value::Null)[0]).unwrap();
+        let a =
+            read_index(index("org.example.pigment", &l).as_bytes(), &repos(&Value::Null, false)[0]).unwrap();
         assert_eq!(
             (a.len(), a[0].number, a[0].name.as_str(), a[0].version.as_str()),
             (1, 2, "Pigment", "1.2")
@@ -755,26 +761,34 @@ mod tests {
         assert_eq!(group(&a[0]), "Photos and drawing");
         assert!(read_index(
             index("org.example.pigment", &[version(3, "\"mips\"", 21, "s1", "")]).as_bytes(),
-            &repos(&Value::Null)[0]
+            &repos(&Value::Null, false)[0]
         )
         .unwrap()
         .is_empty());
         assert!(read_index(
             index("--bad", &[version(1, "", 21, "s1", "")]).as_bytes(),
-            &repos(&Value::Null)[0]
+            &repos(&Value::Null, false)[0]
         )
         .unwrap()
         .is_empty());
-        assert!(read_index("{\"packages\":".as_bytes(), &repos(&Value::Null)[0]).is_err());
+        assert!(read_index("{\"packages\":".as_bytes(), &repos(&Value::Null, false)[0]).is_err());
     }
 
     #[test]
     fn keeps_known_and_own_repositories_apart() {
         let l = repos(
             &json!([{ "id": "izzy", "on": false }, { "id": "microg", "on": true }, { "id": "own-x", "name": "x", "url": "https://x.example/repo", "on": true }, { "id": "own-y", "name": "y", "url": "http://y.example", "on": true }, { "id": "evil", "name": "F-Droid", "url": "https://evil.example", "on": true }]),
+            false,
         );
         let on: Vec<&str> = l.iter().filter(|r| r.on).map(|r| r.id.as_str()).collect();
         assert_eq!(on, ["fdroid", "microg", "own-x"]);
+        let phone = repos(&json!([{ "id": "izzy", "on": false }]), true);
+        let on = |id: &str| phone.iter().find(|r| r.id == id).unwrap().on;
+        assert!(on("fdroid") && on("brave") && on("futo"), "a phone starts with what runs on any phone");
+        assert!(
+            !on("izzy") && !on("microg") && !on("nethunter"),
+            "a choice stays, and special ones start off"
+        );
         assert_eq!(
             address("fdroidrepos://a.example/fdroid/repo/?fingerprint=AB").unwrap(),
             "https://a.example/fdroid/repo"
