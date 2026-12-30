@@ -134,6 +134,7 @@ impl App {
             "fluid" => Ok(self.fluid(a["check"].as_bool().unwrap_or(true))),
             "web" => Ok(json!(web::sites()
                 .iter()
+                .filter(|s| !(s.desk && self.phone.is_some()))
                 .map(|s| {
                     let mut v = json!(web::package(s));
                     v["cat"] = json!(s.cat);
@@ -561,7 +562,7 @@ impl App {
                 .map(|x| fluid::package(x, "", "")),
         );
         if a["only"].as_array().is_none_or(|o| o.iter().any(|x| x == "web")) {
-            l.extend(web::search(q));
+            l.extend(web::search(q, self.phone.is_some()));
         }
         if (self.phone.is_some() || android::ready(&*self.runner))
             && a["only"].as_array().is_none_or(|o| o.iter().any(|x| x == "fdroid"))
@@ -2373,7 +2374,7 @@ mod tests {
     }
 
     /// A phone that writes down what it is asked to do.
-    struct Pocket(Arc<Mutex<Vec<String>>>, bool);
+    struct Pocket(Arc<Mutex<Vec<String>>>, bool, u64);
     impl phone::Phone for Pocket {
         fn sdk(&self) -> u32 {
             34
@@ -2420,7 +2421,12 @@ mod tests {
         fn sites(&self) -> Result<phone::Sites, Error> {
             let l = self.0.lock().unwrap();
             let pinned = l.iter().filter_map(|x| x.strip_prefix("pin ").map(String::from)).collect();
-            let site = |u: &str| phone::Site { id: "web.a".into(), url: u.into(), name: "Example".into() };
+            let site = |u: &str| phone::Site {
+                id: "web.a".into(),
+                url: u.into(),
+                name: "Example".into(),
+                number: self.2,
+            };
             let gone = l.iter().any(|x| x == "remove web.a");
             let apps = l.iter().filter_map(|x| x.strip_prefix("make ").filter(|_| !gone).map(site)).collect();
             Ok(phone::Sites { browser: "Vanadium".into(), apps, pinned, icons: true })
@@ -2455,7 +2461,7 @@ mod tests {
     #[test]
     fn a_web_app_on_a_phone_is_an_app_of_its_own() {
         let log = Arc::new(Mutex::new(vec![]));
-        let a = app(vec![]).0.on(Box::new(Pocket(log.clone(), false)));
+        let a = app(vec![]).0.on(Box::new(Pocket(log.clone(), false, phone::SITE)));
         let w = |what: &str| json!({ "source": "web", "action": what, "id": "https://example.org/", "name": "Example" });
         let count = |what: &str| {
             let l = a.call(what, &json!({ "only": [] })).unwrap();
@@ -2477,6 +2483,17 @@ mod tests {
         a.job(&w("remove"), &mut |_| {}).unwrap();
         assert_eq!(count("installed"), 0);
         assert_eq!(log.lock().unwrap().last().unwrap(), "remove web.a");
+        // One from an older FluidStore is offered the newest make of it.
+        let old = Arc::new(Mutex::new(vec!["make https://example.org/".to_string()]));
+        let a = app(vec![]).0.on(Box::new(Pocket(old, false, phone::SITE - 1)));
+        let l = a.call("updates", &json!({ "only": [] })).unwrap();
+        assert_eq!(
+            (&l["packages"][0]["version"], &l["packages"][0]["new_version"]),
+            (&json!("1"), &json!("2"))
+        );
+        // What only works on a computer isn't offered on a phone.
+        let has = |a: &App| a.call("web", &json!({})).unwrap().to_string().contains("web.whatsapp.com");
+        assert!(!has(&a) && has(&app(vec![]).0));
     }
 
     #[test]
@@ -2486,7 +2503,7 @@ mod tests {
         let log = Arc::new(Mutex::new(vec![]));
         let a = app(vec![("https://api.github.com/repos/", Ok(rel)), ("https://x/", Ok("data"))])
             .0
-            .on(Box::new(Pocket(log.clone(), false)));
+            .on(Box::new(Pocket(log.clone(), false, phone::SITE)));
         let f = a.call("fluid", &json!({ "check": true })).unwrap();
         assert_eq!(
             (f[0]["installed"].as_bool(), f[0]["update"].as_bool(), f[1]["installed"].as_bool()),
@@ -2544,7 +2561,7 @@ mod tests {
         let rel: &'static str = format!(r#"{{"tag_name":"v2.0","assets":[{{"name":"Lantern.apk","browser_download_url":"https://x/a","size":4,"digest":"sha256:{ok}"}}]}}"#).leak();
         let a = app(vec![("https://api.github.com/repos/", Ok(rel)), ("https://x/", Ok("data"))])
             .0
-            .on(Box::new(Pocket(Default::default(), true)));
+            .on(Box::new(Pocket(Default::default(), true, phone::SITE)));
         let job = |n: &str| json!({ "job": n, "source": "link", "action": "install", "id": format!("someone/{n}") });
         std::thread::scope(|t| {
             let first = t.spawn(|| a.job(&job("one"), &mut |_| {}));

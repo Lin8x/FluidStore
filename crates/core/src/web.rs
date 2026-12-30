@@ -14,6 +14,9 @@ pub struct Site {
     pub cat: String,
     pub color: String,
     pub summary: String,
+    /// On a phone this site only says to use a computer or its app.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub desk: bool,
 }
 
 pub fn sites() -> &'static [Site] {
@@ -148,13 +151,14 @@ pub fn package(s: &Site) -> Package {
     }
 }
 
-pub fn search(q: &str) -> Vec<Package> {
+pub fn search(q: &str, phone: bool) -> Vec<Package> {
     let q = q.to_lowercase();
     let w: Vec<&str> = q.split_whitespace().collect();
     sites()
         .iter()
         .filter(|s| {
             !w.is_empty()
+                && !(phone && s.desk)
                 && w.iter()
                     .all(|w| format!("{} {} {} web app", s.name, s.summary, s.cat).to_lowercase().contains(w))
         })
@@ -181,6 +185,7 @@ pub fn added(url: &str, name: &str, icon: String) -> Package {
             cat: String::new(),
             color: String::new(),
             summary: String::new(),
+            desk: false,
         })
     }
 }
@@ -417,7 +422,7 @@ mod tests {
                     && clean_name(&s.name, &s.url) == s.name
             );
         }
-        assert!(search("youtube").len() == 2 && search("").is_empty());
+        assert!(search("youtube", false).len() == 2 && search("", false).is_empty());
     }
 
     #[test]

@@ -413,7 +413,7 @@ class PhonePlugin(private var activity: Activity) : Plugin(activity) {
         runCatching { home?.pinnedShortcuts?.filter { it.isEnabled && it.id.startsWith("web:") }?.forEach { l.put(it.id.removePrefix("web:")) } }
         val apps = JSArray()
         for (a in pm.getInstalledApplications(PackageManager.GET_META_DATA)) if (a.packageName.startsWith(Maker.PREFIX))
-            a.metaData?.getString("fluidstore.url")?.let { apps.put(JSObject().put("id", a.packageName).put("url", it).put("name", pm.getApplicationLabel(a).toString())) }
+            a.metaData?.getString("fluidstore.url")?.let { apps.put(JSObject().put("id", a.packageName).put("url", it).put("name", pm.getApplicationLabel(a).toString()).put("number", number(pm.getPackageInfo(a.packageName, 0)))) }
         val b = Sites.browser(activity)
         val name = b?.let { runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.getOrNull() } ?: if (Sites.any(activity)) "your browser" else ""
         invoke.resolve(JSObject().put("apps", apps).put("pinned", l).put("browser", name).put("icons", runCatching { home?.isRequestPinShortcutSupported }.getOrNull() == true))

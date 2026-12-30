@@ -37,7 +37,13 @@ pub struct Site {
     pub id: String,
     pub url: String,
     pub name: String,
+    /// Which make of the small app it is.
+    pub number: u64,
 }
+
+/// The newest one, the same as `versionCode` in plugins/phone/site/AndroidManifest.xml. 2 has the logo in
+/// front, where home screens with dark icons look for it.
+pub const SITE: u64 = 2;
 
 /// What Android says about web apps.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -67,11 +73,18 @@ fn icons(s: &Sites, saved: &Value) -> Vec<Package> {
         .collect()
 }
 
-/// Web apps that are still only an icon and can become apps, except where Android refused that.
+/// Web apps made by an older FluidStore, and the ones that are still only an icon and can become apps, except
+/// where Android refused that.
 pub fn web_updates(s: &Sites, saved: &Value) -> Vec<Package> {
     let kept = |u: &str| saved.as_array().into_iter().flatten().any(|x| x["web"] == u && x["kept"] == true);
     let l = icons(s, saved).into_iter().filter(|p| !kept(&p.id));
-    l.map(|p| Package { version: "Icon".into(), new_version: "its own app".into(), ..p }).collect()
+    let l = l.map(|p| Package { version: "Icon".into(), new_version: "its own app".into(), ..p });
+    let old = s.apps.iter().filter(|a| a.number < SITE).map(|a| Package {
+        version: a.number.to_string(),
+        new_version: SITE.to_string(),
+        ..crate::web::added(&a.url, &a.name, String::new())
+    });
+    l.chain(old).collect()
 }
 
 pub trait Phone: Send + Sync {

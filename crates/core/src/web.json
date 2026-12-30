@@ -74,14 +74,16 @@
 "url": "https://www.messenger.com/",
 "cat": "Social",
 "color": "0a7cff",
-"summary": "Facebook messages and calls"
+"summary": "Facebook messages and calls",
+"desk": true
 },
 {
 "name": "WhatsApp",
 "url": "https://web.whatsapp.com/",
 "cat": "Social",
 "color": "1fa855",
-"summary": "Chats, linked to your phone"
+"summary": "Chats, linked to your phone",
+"desk": true
 },
 {
 "name": "X",
@@ -144,7 +146,8 @@
 "url": "https://web.snapchat.com/",
 "cat": "Social",
 "color": "d9b800",
-"summary": "Chats and calls"
+"summary": "Chats and calls",
+"desk": true
 },
 {
 "name": "Discord",
@@ -249,7 +252,8 @@
 "url": "https://teams.live.com/",
 "cat": "Work",
 "color": "5b5fc7",
-"summary": "Chats and meetings"
+"summary": "Chats and meetings",
+"desk": true
 },
 {
 "name": "OneDrive",
@@ -277,14 +281,16 @@
 "url": "https://app.slack.com/",
 "cat": "Work",
 "color": "611f69",
-"summary": "Team chat"
+"summary": "Team chat",
+"desk": true
 },
 {
 "name": "Asana",
 "url": "https://app.asana.com/",
 "cat": "Work",
 "color": "f06a6a",
-"summary": "Tasks for teams"
+"summary": "Tasks for teams",
+"desk": true
 },
 {
 "name": "Todoist",
@@ -305,7 +311,8 @@
 "url": "https://app.zoom.us/wc",
 "cat": "Work",
 "color": "0b5cff",
-"summary": "Video calls in the browser"
+"summary": "Video calls in the browser",
+"desk": true
 },
 {
 "name": "Canva",
@@ -509,5 +516,516 @@
 "cat": "News",
 "color": "b80000",
 "summary": "News from around the world"
+},
+{
+"name": "Chase",
+"url": "https://www.chase.com/",
+"cat": "Money",
+"color": "117aca",
+"summary": "Checking, cards and savings"
+},
+{
+"name": "Bank of America",
+"url": "https://www.bankofamerica.com/",
+"cat": "Money",
+"color": "e31837",
+"summary": "Checking, cards and savings"
+},
+{
+"name": "Wells Fargo",
+"url": "https://www.wellsfargo.com/",
+"cat": "Money",
+"color": "d71e28",
+"summary": "Checking, cards and loans"
+},
+{
+"name": "Citi",
+"url": "https://www.citi.com/",
+"cat": "Money",
+"color": "056dae",
+"summary": "Cards and banking"
+},
+{
+"name": "Capital One",
+"url": "https://www.capitalone.com/",
+"cat": "Money",
+"color": "004977",
+"summary": "Cards and banking"
+},
+{
+"name": "U.S. Bank",
+"url": "https://www.usbank.com/",
+"cat": "Money",
+"color": "0c2074",
+"summary": "Checking, cards and loans"
+},
+{
+"name": "PNC",
+"url": "https://www.pnc.com/",
+"cat": "Money",
+"color": "f58025",
+"summary": "Checking, cards and loans"
+},
+{
+"name": "TD Bank",
+"url": "https://www.td.com/us/en/personal-banking",
+"cat": "Money",
+"color": "008a00",
+"summary": "Banking in the United States"
+},
+{
+"name": "Truist",
+"url": "https://www.truist.com/",
+"cat": "Money",
+"color": "2e1a47",
+"summary": "Checking, cards and loans"
+},
+{
+"name": "Ally",
+"url": "https://www.ally.com/",
+"cat": "Money",
+"color": "650360",
+"summary": "Online banking and investing"
+},
+{
+"name": "Discover",
+"url": "https://www.discover.com/",
+"cat": "Money",
+"color": "ff6000",
+"summary": "Cards and online banking"
+},
+{
+"name": "American Express",
+"url": "https://www.americanexpress.com/",
+"cat": "Money",
+"color": "006fcf",
+"summary": "Cards, points and banking"
+},
+{
+"name": "Navy Federal",
+"url": "https://www.navyfederal.org/",
+"cat": "Money",
+"color": "003a70",
+"summary": "Credit union for the military"
+},
+{
+"name": "USAA",
+"url": "https://www.usaa.com/",
+"cat": "Money",
+"color": "12395b",
+"summary": "Banking and insurance for the military"
+},
+{
+"name": "Charles Schwab",
+"url": "https://www.schwab.com/",
+"cat": "Money",
+"color": "00a0df",
+"summary": "Investing and banking"
+},
+{
+"name": "Fidelity",
+"url": "https://digital.fidelity.com/prgw/digital/login/full-page",
+"cat": "Money",
+"color": "368727",
+"summary": "Investing and retirement"
+},
+{
+"name": "SoFi",
+"url": "https://www.sofi.com/login/",
+"cat": "Money",
+"color": "00a2c7",
+"summary": "Banking, loans and investing"
+},
+{
+"name": "RBC",
+"url": "https://www.rbcroyalbank.com/",
+"cat": "Money",
+"color": "005daa",
+"summary": "Royal Bank of Canada"
+},
+{
+"name": "TD Canada Trust",
+"url": "https://www.td.com/ca/en/personal-banking",
+"cat": "Money",
+"color": "008a00",
+"summary": "Banking in Canada"
+},
+{
+"name": "Scotiabank",
+"url": "https://www.scotiabank.com/ca/en/personal.html",
+"cat": "Money",
+"color": "ec111a",
+"summary": "Banking in Canada"
+},
+{
+"name": "BMO",
+"url": "https://www.bmo.com/",
+"cat": "Money",
+"color": "0079c1",
+"summary": "Banking in Canada and the United States"
+},
+{
+"name": "CIBC",
+"url": "https://www.cibc.com/en/personal-banking.html",
+"cat": "Money",
+"color": "c41f3e",
+"summary": "Banking in Canada"
+},
+{
+"name": "PayPal",
+"url": "https://www.paypal.com/",
+"cat": "Money",
+"color": "003087",
+"summary": "Pay and get paid"
+},
+{
+"name": "Cash App",
+"url": "https://cash.app/account",
+"cat": "Money",
+"color": "00c244",
+"summary": "Send, spend and save"
+},
+{
+"name": "Wise",
+"url": "https://wise.com/",
+"cat": "Money",
+"color": "163300",
+"summary": "Send money abroad"
+},
+{
+"name": "Revolut",
+"url": "https://app.revolut.com/",
+"cat": "Money",
+"color": "191c1f",
+"summary": "Banking and exchange"
+},
+{
+"name": "iCloud",
+"url": "https://www.icloud.com/",
+"cat": "Apple",
+"color": "3693f3",
+"summary": "Your Apple account's photos, files, notes and mail"
+},
+{
+"name": "Find My",
+"url": "https://www.icloud.com/find",
+"cat": "Apple",
+"color": "30c04f",
+"summary": "Find your iPhone, Mac, Watch or AirPods"
+},
+{
+"name": "iCloud Mail",
+"url": "https://www.icloud.com/mail",
+"cat": "Apple",
+"color": "1e8ef7",
+"summary": "Apple's email"
+},
+{
+"name": "iCloud Photos",
+"url": "https://www.icloud.com/photos",
+"cat": "Apple",
+"color": "f5a623",
+"summary": "Photos and videos from your Apple devices"
+},
+{
+"name": "iCloud Notes",
+"url": "https://www.icloud.com/notes",
+"cat": "Apple",
+"color": "fecb2e",
+"summary": "Notes from your Apple devices"
+},
+{
+"name": "iCloud Reminders",
+"url": "https://www.icloud.com/reminders",
+"cat": "Apple",
+"color": "ff9500",
+"summary": "Reminders from your Apple devices"
+},
+{
+"name": "iCloud Drive",
+"url": "https://www.icloud.com/iclouddrive",
+"cat": "Apple",
+"color": "2aa7f5",
+"summary": "Files from your Apple devices"
+},
+{
+"name": "Apple TV",
+"url": "https://tv.apple.com/",
+"cat": "Apple",
+"color": "1c1c1e",
+"summary": "Apple's series and films"
+},
+{
+"name": "Apple Podcasts",
+"url": "https://podcasts.apple.com/",
+"cat": "Apple",
+"color": "9933cc",
+"summary": "Shows and episodes"
+},
+{
+"name": "Apple Maps",
+"url": "https://maps.apple.com/",
+"cat": "Apple",
+"color": "34c759",
+"summary": "Maps and directions"
+},
+{
+"name": "Apple Account",
+"url": "https://account.apple.com/",
+"cat": "Apple",
+"color": "1d1d1f",
+"summary": "Your account, devices and passwords"
+},
+{
+"name": "Uber",
+"url": "https://m.uber.com/",
+"cat": "Travel",
+"color": "000000",
+"summary": "Get a ride"
+},
+{
+"name": "Airbnb",
+"url": "https://www.airbnb.com/",
+"cat": "Travel",
+"color": "ff385c",
+"summary": "Homes and experiences"
+},
+{
+"name": "Booking.com",
+"url": "https://www.booking.com/",
+"cat": "Travel",
+"color": "003b95",
+"summary": "Hotels and flights"
+},
+{
+"name": "Expedia",
+"url": "https://www.expedia.com/",
+"cat": "Travel",
+"color": "191e3b",
+"summary": "Hotels, flights and cars"
+},
+{
+"name": "Google Flights",
+"url": "https://www.google.com/travel/flights",
+"cat": "Travel",
+"color": "1a73e8",
+"summary": "Compare flights"
+},
+{
+"name": "Flightradar24",
+"url": "https://www.flightradar24.com/",
+"cat": "Travel",
+"color": "f8c023",
+"summary": "Planes in the air, live"
+},
+{
+"name": "Windy",
+"url": "https://www.windy.com/",
+"cat": "Travel",
+"color": "a40000",
+"summary": "Wind and weather maps"
+},
+{
+"name": "The Weather Channel",
+"url": "https://weather.com/",
+"cat": "Travel",
+"color": "0a5ed7",
+"summary": "Forecasts and storm news"
+},
+{
+"name": "DoorDash",
+"url": "https://www.doordash.com/",
+"cat": "Shopping",
+"color": "ff3008",
+"summary": "Food and groceries, delivered"
+},
+{
+"name": "Uber Eats",
+"url": "https://www.ubereats.com/",
+"cat": "Shopping",
+"color": "06c167",
+"summary": "Food, delivered"
+},
+{
+"name": "Instacart",
+"url": "https://www.instacart.com/",
+"cat": "Shopping",
+"color": "0aad0a",
+"summary": "Groceries, delivered"
+},
+{
+"name": "Walmart",
+"url": "https://www.walmart.com/",
+"cat": "Shopping",
+"color": "0053e2",
+"summary": "Groceries and everything else"
+},
+{
+"name": "Best Buy",
+"url": "https://www.bestbuy.com/",
+"cat": "Shopping",
+"color": "0046be",
+"summary": "Electronics"
+},
+{
+"name": "AliExpress",
+"url": "https://m.aliexpress.com/",
+"cat": "Shopping",
+"color": "e62e04",
+"summary": "Goods from around the world"
+},
+{
+"name": "Google News",
+"url": "https://news.google.com/",
+"cat": "News",
+"color": "1a73e8",
+"summary": "Headlines from many papers"
+},
+{
+"name": "The New York Times",
+"url": "https://www.nytimes.com/",
+"cat": "News",
+"color": "111111",
+"summary": "News and stories"
+},
+{
+"name": "CNN",
+"url": "https://www.cnn.com/",
+"cat": "News",
+"color": "cc0000",
+"summary": "News from the US and the world"
+},
+{
+"name": "The Guardian",
+"url": "https://www.theguardian.com/",
+"cat": "News",
+"color": "052962",
+"summary": "News and opinion"
+},
+{
+"name": "AP News",
+"url": "https://apnews.com/",
+"cat": "News",
+"color": "ff322e",
+"summary": "News from the Associated Press"
+},
+{
+"name": "The Verge",
+"url": "https://www.theverge.com/",
+"cat": "News",
+"color": "5200ff",
+"summary": "Technology news"
+},
+{
+"name": "Wordle",
+"url": "https://www.nytimes.com/games/wordle/index.html",
+"cat": "Games",
+"color": "538d4e",
+"summary": "A new word every day"
+},
+{
+"name": "Chess.com",
+"url": "https://www.chess.com/",
+"cat": "Games",
+"color": "69923e",
+"summary": "Play, learn and solve puzzles"
+},
+{
+"name": "Lichess",
+"url": "https://lichess.org/",
+"cat": "Games",
+"color": "3a3a3a",
+"summary": "Free chess without ads"
+},
+{
+"name": "Proton Mail",
+"url": "https://mail.proton.me/",
+"cat": "Work",
+"color": "6d4aff",
+"summary": "Encrypted email"
+},
+{
+"name": "Proton Calendar",
+"url": "https://calendar.proton.me/",
+"cat": "Work",
+"color": "6d4aff",
+"summary": "Encrypted calendar"
+},
+{
+"name": "Proton Drive",
+"url": "https://drive.proton.me/",
+"cat": "Work",
+"color": "6d4aff",
+"summary": "Encrypted files"
+},
+{
+"name": "Grok",
+"url": "https://grok.com/",
+"cat": "Assistants",
+"color": "111111",
+"summary": "xAI's assistant"
+},
+{
+"name": "Mistral",
+"url": "https://chat.mistral.ai/",
+"cat": "Assistants",
+"color": "fa520f",
+"summary": "Mistral's assistant"
+},
+{
+"name": "DeepL",
+"url": "https://www.deepl.com/translator",
+"cat": "Learn",
+"color": "0f2b46",
+"summary": "Translate text and files"
+},
+{
+"name": "Quora",
+"url": "https://www.quora.com/",
+"cat": "Social",
+"color": "b92b27",
+"summary": "Questions and answers"
+},
+{
+"name": "Bandcamp",
+"url": "https://bandcamp.com/",
+"cat": "Music",
+"color": "1da0c3",
+"summary": "Buy music from the artists"
+},
+{
+"name": "Goodreads",
+"url": "https://www.goodreads.com/",
+"cat": "Learn",
+"color": "553b08",
+"summary": "Books, ratings and lists"
+},
+{
+"name": "Kindle",
+"url": "https://read.amazon.com/",
+"cat": "Learn",
+"color": "1a98ff",
+"summary": "Read your Amazon books"
+},
+{
+"name": "Quizlet",
+"url": "https://quizlet.com/",
+"cat": "Learn",
+"color": "4255ff",
+"summary": "Flashcards and tests"
+},
+{
+"name": "Coursera",
+"url": "https://www.coursera.org/",
+"cat": "Learn",
+"color": "0056d2",
+"summary": "Courses from universities"
+},
+{
+"name": "Desmos",
+"url": "https://www.desmos.com/calculator",
+"cat": "Learn",
+"color": "2f7d4f",
+"summary": "Graphing calculator"
 }
 ]
