@@ -90,9 +90,15 @@ try {
     if (how === "gesture") { sh("shell", "cmd", "overlay", "enable-exclusive", "--category", "com.android.internal.systemui.navbar.gestural"); await wait(4000); await visible(); await clear(); shot("14-gestures"); if (p.context().pages().length > 1) throw new Error("The old page still runs"); await until("the apps", () => S(async (k) => { if (!FS.REG[k]) (await FS.call("search", { q: "flashlight", only: ["fdroid"] })).results.forEach(FS.card); return !!FS.REG[k]; }, key)); }
     for (const again of [false, true]) {
       if (again) { sh("shell", "input", "keyevent", "HOME"); await wait(1200); sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1800); }
-      await S((k) => { FS.A.tab("apps"); FS.A.dg("Games"); FS.A.app(k); FS.A.sheet("order"); }, key); await wait(700); const seen = [await at()];
+      // A stuttering emulator sometimes delivers a swipe too late, and Android then doesn't take it as back at all. Its log says so. Only such a round is done again.
+      const taken = () => (sh("logcat", "-d", "-s", "CoreBackPreview:D").match(/startBackNavigation/g) || []).length; let seen;
+      for (let round = 1; ; round++) {
+      sh("logcat", "-c"); await S((k) => { FS.A.tab("apps"); FS.A.dg("Games"); FS.A.app(k); FS.A.sheet("order"); }, key); await wait(700); seen = [await at()];
       for (let n = 0; n < 4; n++) { back(); await wait(900); if (!front()) throw new Error(`Back by ${how} left the app after ${seen.join(" > ")}`); seen.push(await at()); }
-      if (seen.join(" > ") !== "sheet app > app > apps Games > apps > today") throw new Error(`Back by ${how} went ${seen.join(" > ")}`);
+      if (seen.join(" > ") === "sheet app > app > apps Games > apps > today") break;
+      if (how === "gesture" && taken() < 4 && round < 4) { console.log(`Android took only ${taken()} of 4 swipes as back (${seen.join(" > ")}), once more`); await S(() => { FS.S.sheet = null; FS.A.root("today"); }); continue; }
+      throw new Error(`Back by ${how} went ${seen.join(" > ")}`);
+      }
       back(); await wait(1200); if (front()) throw new Error(`Back by ${how} on the first page stays in the app`);
       sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1800); ok(`back by ${how}${again ? ", after coming back to the app" : ""}: ${seen.join(" > ")} > out`);
     }
