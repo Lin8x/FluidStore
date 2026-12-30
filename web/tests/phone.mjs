@@ -94,12 +94,12 @@ try {
       const taken = () => (sh("logcat", "-d", "-s", "CoreBackPreview:D").match(/startBackNavigation/g) || []).length; let seen;
       for (let round = 1; ; round++) {
       sh("logcat", "-c"); await S((k) => { FS.A.tab("apps"); FS.A.dg("Games"); FS.A.app(k); FS.A.sheet("order"); }, key); await wait(700); seen = [await at()];
-      for (let n = 0; n < 4; n++) { back(); await wait(900); if (!front()) throw new Error(`Back by ${how} left the app after ${seen.join(" > ")}`); seen.push(await at()); }
+      for (let n = 0; n < 4; n++) { const was = seen[seen.length - 1]; back(); for (let i = 0; i < 16 && front() && await at() === was; i++) await wait(300); await wait(500); if (!front()) throw new Error(`Back by ${how} left the app after ${seen.join(" > ")}`); seen.push(await at()); }
       if (seen.join(" > ") === "sheet app > app > apps Games > apps > today") break;
       if (how === "gesture" && taken() < 4 && round < 4) { console.log(`Android took only ${taken()} of 4 swipes as back (${seen.join(" > ")}), once more`); await S(() => { FS.S.sheet = null; FS.A.root("today"); }); continue; }
       throw new Error(`Back by ${how} went ${seen.join(" > ")}`);
       }
-      back(); await wait(1200); if (front()) throw new Error(`Back by ${how} on the first page stays in the app`);
+      back(); for (let i = 0; i < 16 && front(); i++) await wait(300); if (front()) throw new Error(`Back by ${how} on the first page stays in the app`);
       sh("shell", "monkey", "-p", ID, "-c", "android.intent.category.LAUNCHER", "1"); await wait(1800); ok(`back by ${how}${again ? ", after coming back to the app" : ""}: ${seen.join(" > ")} > out`);
     }
   }
