@@ -10,6 +10,7 @@
   "superseded_by": null,
   "notes": [
     "Draft 1, 2026-12-30. Dan on 0.9.0: the page title and the x at the top don't feel like an app. Chose the browser's own install (\"your pick\"), then \"let user decide, by default do default browser for that device\" and \"allow user to pick like how it is for PC but for android\".",
+    "Draft 2, 2026-12-30. Dan: \"allow the other option too please ... how it was before and have that be default because this version is a bit complicated for users\". One press is the default again, full screen is a choice.",
     "The real screens with made-up data. index.html, add.js and add.css are this mockup's own; engine.js is web/tests/fake.js reading window.MOCK; the other files come from web/app."
   ]
 }
