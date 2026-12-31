@@ -2,10 +2,10 @@
   "name": "webinstall",
   "title": "FluidStore on Android: your browser installs web apps, and you pick the browser",
   "artifact": "https://claude.ai/artifact/51eLpmEXspzWh1X9NQUcHT",
-  "status": "draft",
-  "approved_on": null,
-  "approved_version": null,
-  "approved_commit": null,
+  "status": "approved",
+  "approved_on": "2026-12-30",
+  "approved_version": "1798664804-df2f",
+  "approved_commit": "357a15a",
   "stands_for": [
     "web/app/webway.js"
   ],
@@ -15,6 +15,7 @@
     "Draft 2, 2026-12-30. Dan: \"allow the other option too please ... how it was before and have that be default because this version is a bit complicated for users\". One press is the default again, full screen is a choice.",
     "The real screens with made-up data. index.html, add.js and add.css are this mockup's own; engine.js is web/tests/fake.js reading window.MOCK; the other files come from web/app.",
     "Approved 2026-12-30: \"ok whatever is pending please release together\". Built with one more question at the end, whether the app is on the home screen, because most browsers don't tell.",
-    "Draft 3, 2026-12-30. Dan on 0.10.0: \"I dont see it in the app details and the prompt for that kinda stuff should appear when first installing too\" and \"u didnt let me specif which browser app to install it under\". The first web app asks how it opens and in which browser, and every web app's page shows and changes both."
+    "Draft 3, 2026-12-30. Dan on 0.10.0: \"I dont see it in the app details and the prompt for that kinda stuff should appear when first installing too\" and \"u didnt let me specif which browser app to install it under\". The first web app asks how it opens and in which browser, and every web app's page shows and changes both.",
+    "Draft 3 approved 2026-12-30: \"ok looks good release\"."
   ]
 }
