@@ -41,6 +41,34 @@ You don't have to start over to use it, either. The apps you already have show u
 
 # Features
 
+
+<p align="center">
+  <img src="docs/images/how-it-works.svg" width="600" alt="Five app stores slide together into one search box. One app comes back, you press Get, and it says Installed.">
+</p>
+
+<table>
+<tr>
+<td width="50%" valign="top"><h3>🔎 Search every store at once</h3>Each app gets one page.</td>
+<td width="50%" valign="top"><h3>⬆️ Update it all</h3>One button for everything.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><h3>🔀 Pick where it comes from</h3>Change your mind later.</td>
+<td width="50%" valign="top"><h3>🌐 Turn a website into an app</h3>YouTube, Gmail or any other.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><h3>🤖 Get Android apps</h3>From F-Droid, GitHub and more.</td>
+<td width="50%" valign="top"><h3>🗑️ Clean up</h3>Remove one app or many.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><h3>📋 Move to a new computer</h3>Take your list of apps with you.</td>
+<td width="50%" valign="top"><h3>🎨 Make it yours</h3>16 themes, light or dark.</td>
+</tr>
+</table>
+
+<details>
+<summary><b>See every feature</b></summary>
+<br>
+
 * **One page per app.** The same app from Flatpak, Snap and your system's packages is joined into one page. You choose where it comes from, and can switch later.
 * **Search everything at once**, then narrow it down to apps, games, command-line tools, containers or system parts.
 * **Update it all together:** apps, system packages, firmware and your Fluid apps.
@@ -58,15 +86,21 @@ You don't have to start over to use it, either. The apps you already have show u
 * **Publish your own apps (new):** a step-by-step guide sends an app you make to the Snap Store, AUR, WinGet, Chocolatey or an Android store of your own. Each package is tried first, and new releases can go out by themselves. [What each store needs](docs/integrations.md#publishing-your-own-apps).
 * **Fits any window,** from phone-sized to ultrawide, with light, dark and true black, large text and full keyboard use.
 
+
+
+
+
+## Coming later
+
+Servers, more sources (AUR, Microsoft Store, AppImageHub and others), plugins, linking devices, and going back to an older version. macOS and iOS aren't planned for now.
+
+</details>
+
 | An app's page | Updates |
 |---|---|
 | <img src="docs/images/screenshot-app.png" alt="An app's page with its license, version, size and the sources it comes from. Sample data."> | <img src="docs/images/screenshot-updates.png" alt="Updates grouped into Fluid apps, apps and games, and system. Sample data."> |
 
 It works with 16 package tools today. [All sources and their status](docs/integrations.md).
-
-## Coming later
-
-Servers, more sources (AUR, Microsoft Store, AppImageHub and others), plugins, linking devices, and going back to an older version. macOS and iOS aren't planned for now.
 
 <br>
 
